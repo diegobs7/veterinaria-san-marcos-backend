@@ -8,6 +8,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 
 public final class AuthDtos {
 
@@ -33,12 +34,12 @@ public final class AuthDtos {
 
     public record UsuarioResponse(Long id, String nombre, String email, String rol, String aplicacion,
                                   boolean activo, String rut, String apellidos, String telefono,
-                                  LocalDate fechaNacimiento, String region, String direccion) {
+                                  LocalDate fechaNacimiento, String region, String direccion, LocalDateTime creadoEn) {
         public static UsuarioResponse de(Usuario u) {
             return new UsuarioResponse(u.getId(), u.getNombre(), u.getEmail(),
                     u.getRol().getNombre(), u.getAplicacion().name(), u.isActivo(),
                     u.getRut(), u.getApellidos(), u.getTelefono(),
-                    u.getFechaNacimiento(), u.getRegion(), u.getDireccion());
+                    u.getFechaNacimiento(), u.getRegion(), u.getDireccion(), u.getCreadoEn());
         }
     }
 }
