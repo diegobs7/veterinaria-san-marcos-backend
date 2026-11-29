@@ -10,4 +10,12 @@ public final class Permisos {
     // y un administrador de Kaiju no debe modificar el catálogo de la veterinaria
     public static final String ADMIN_VETERINARIA =
             "hasRole('ADMINISTRADOR') and principal.aplicacion().name() == 'VETERINARIA'";
+
+    // Cualquier usuario con sesión de la VETERINARIA (dueño, recepcionista o administrador)
+    public static final String USUARIO_VETERINARIA =
+            "principal.aplicacion().name() == 'VETERINARIA'";
+
+    // Solo el dueño de mascotas de la VETERINARIA (agenda citas)
+    public static final String DUENO_VETERINARIA =
+            "hasRole('DUENO') and principal.aplicacion().name() == 'VETERINARIA'";
 }
