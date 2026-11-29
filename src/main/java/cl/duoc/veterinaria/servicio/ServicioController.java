@@ -87,7 +87,8 @@ public class ServicioController {
             @ApiResponse(responseCode = "204", description = "Servicio eliminado"),
             @ApiResponse(responseCode = "401", description = "Token ausente, inválido o vencido"),
             @ApiResponse(responseCode = "403", description = "Rol insuficiente"),
-            @ApiResponse(responseCode = "404", description = "Servicio inexistente")})
+            @ApiResponse(responseCode = "404", description = "Servicio inexistente"),
+            @ApiResponse(responseCode = "409", description = "El servicio todavía tiene citas")})
     public void eliminar(@PathVariable Long id) {
         servicio.eliminar(id);
     }

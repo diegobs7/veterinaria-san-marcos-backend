@@ -2,6 +2,7 @@ package cl.duoc.veterinaria.servicio;
 
 import cl.duoc.veterinaria.categoria.Categoria;
 import cl.duoc.veterinaria.categoria.CategoriaRepository;
+import cl.duoc.veterinaria.cita.CitaRepository;
 import cl.duoc.veterinaria.common.ApiException;
 import cl.duoc.veterinaria.servicio.ServicioDtos.ServicioRequest;
 import cl.duoc.veterinaria.servicio.ServicioDtos.ServicioResponse;
@@ -17,12 +18,14 @@ public class ServicioService {
     private final ServicioRepository servicios;
     private final CategoriaRepository categorias;
     private final GeneradorCodigoServicio generadorCodigo;
+    private final CitaRepository citas;
 
     public ServicioService(ServicioRepository servicios, CategoriaRepository categorias,
-                           GeneradorCodigoServicio generadorCodigo) {
+                           GeneradorCodigoServicio generadorCodigo, CitaRepository citas) {
         this.servicios = servicios;
         this.categorias = categorias;
         this.generadorCodigo = generadorCodigo;
+        this.citas = citas;
     }
 
     @Transactional(readOnly = true)
@@ -80,7 +83,12 @@ public class ServicioService {
 
     @Transactional
     public void eliminar(Long id) {
-        servicios.delete(buscar(id));
+        Servicio s = buscar(id);
+        // Se revisa antes de borrar para responder un 409 claro, y no el error genérico de la base de datos
+        if (citas.existsByServicioId(id)) {
+            throw new ApiException(HttpStatus.CONFLICT, "No se puede eliminar un servicio que tiene citas");
+        }
+        servicios.delete(s);
     }
 
     // Campos opcionales, iguales al crear y al editar
