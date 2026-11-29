@@ -1,0 +1,76 @@
+package cl.duoc.veterinaria.cita;
+
+import cl.duoc.veterinaria.servicio.Servicio;
+import cl.duoc.veterinaria.usuario.Usuario;
+import jakarta.persistence.*;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+
+@Entity
+@Table(name = "citas")
+public class Cita {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @ManyToOne(optional = false)
+    @JoinColumn(name = "usuario_id")
+    private Usuario usuario;
+
+    @ManyToOne(optional = false)
+    @JoinColumn(name = "servicio_id")
+    private Servicio servicio;
+
+    @Column(nullable = false, length = 60)
+    private String mascota;
+
+    @Column(nullable = false, length = 30)
+    private String especie;
+
+    @Column(nullable = false)
+    private LocalDate fecha;
+
+    @Column(nullable = false)
+    private LocalTime hora;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 15)
+    private EstadoCita estado = EstadoCita.PENDIENTE;
+
+    @Column(name = "creada_en", nullable = false, updatable = false)
+    private LocalDateTime creadaEn;
+
+    @PrePersist
+    void alCrear() {
+        this.creadaEn = LocalDateTime.now();
+    }
+
+    protected Cita() {
+    }
+
+    public Cita(Usuario usuario, Servicio servicio, String mascota, String especie, LocalDate fecha, LocalTime hora) {
+        this.usuario = usuario;
+        this.servicio = servicio;
+        this.mascota = mascota;
+        this.especie = especie;
+        this.fecha = fecha;
+        this.hora = hora;
+    }
+
+    public String getCodigo() {
+        return id == null ? null : String.format("SOL-%04d", id);
+    }
+
+    public Long getId() { return id; }
+    public Usuario getUsuario() { return usuario; }
+    public Servicio getServicio() { return servicio; }
+    public String getMascota() { return mascota; }
+    public String getEspecie() { return especie; }
+    public LocalDate getFecha() { return fecha; }
+    public LocalTime getHora() { return hora; }
+    public EstadoCita getEstado() { return estado; }
+    public void setEstado(EstadoCita estado) { this.estado = estado; }
+    public LocalDateTime getCreadaEn() { return creadaEn; }
+}
