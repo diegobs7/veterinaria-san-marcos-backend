@@ -189,3 +189,37 @@ En Swagger y con `curl`, como administrador de VETERINARIA salvo donde se indica
 | 44 | Eliminar el servicio creado | 204 | 204 |
 | 45 | Admin KAIJU crea un servicio | 403 | 403 |
 | 46 | Página de React: catálogo público, CRUD del administrador y mensaje de error con el backend apagado | Funciona | Funciona |
+
+## Uso desde la app PocketTrack Kaiju
+
+La app Android **PocketTrackKaiju** (https://github.com/diegobs7/PocketTrackKaiju) usa este backend para sus usuarios. Todas sus cuentas pertenecen a la aplicación `KAIJU`, así que no se mezclan con las de la página de la veterinaria.
+
+### Rutas que consume la app
+
+| Función en la app | Método y ruta |
+|---|---|
+| Iniciar sesión (con `email`, `password` y `aplicacion = "KAIJU"`) | `POST /api/v1/auth/login` |
+| Registrarse (queda como VENDEDOR) | `POST /api/v1/auth/register` |
+| Restaurar la sesión ("Recordarme") | `GET /api/v1/auth/me` |
+| Listar usuarios (administrador) | `GET /api/v1/usuarios` |
+| Crear usuario con rol (administrador) | `POST /api/v1/usuarios` |
+| Editar nombre y correo | `GET` y luego `PUT /api/v1/usuarios/{id}` |
+| Cambiar rol (administrador) | `PATCH /api/v1/usuarios/{id}/rol` |
+| Desactivar usuario (administrador) | `DELETE /api/v1/usuarios/{id}` |
+| Reactivar usuario (administrador) | `PATCH /api/v1/usuarios/{id}/activar` |
+| Eliminar usuario definitivamente (administrador) | `DELETE /api/v1/usuarios/{id}/eliminar` |
+
+Después del login, la app envía el `accessToken` en cada petición con la cabecera `Authorization: Bearer <token>`. El token dura 60 minutos (`JWT_EXPIRATION_MINUTES`); cuando vence, la app vuelve al login.
+
+La edición usa `GET` antes del `PUT` porque el `PUT` reemplaza el perfil completo: la app reenvía los datos que no cambia (RUT, teléfono, dirección) para no borrarlos. La lista de la app muestra también los usuarios desactivados, para poder reactivarlos.
+
+### Puesta en marcha para la app
+
+1. Seguir los pasos de **Cómo ejecutar** de este README. En el `.env`, `ADMIN_EMAIL` y `ADMIN_PASSWORD` definen el administrador de KAIJU (y el de VETERINARIA) que se crea al arrancar. Con ese usuario se entra por primera vez en la app.
+2. Abrir el puerto `8080` en el grupo de seguridad de la instancia (regla de entrada TCP).
+3. La app se conecta por HTTP (sin TLS), igual que Swagger.
+4. En la pantalla de inicio de sesión de la app, tocar el **engranaje** y escribir la dirección del backend, por ejemplo `http://100.60.237.85:8080/`. Se guarda en el teléfono y se puede cambiar sin recompilar. El botón **Restablecer** vuelve a la dirección por defecto.
+   - Emulador de Android Studio con el backend en el mismo computador: `http://10.0.2.2:8080/`.
+   - Celular real con el backend en el computador: la IP local del computador, por ejemplo `http://192.168.1.20:8080/`, con ambos en la misma red.
+
+**Importante:** el backend debe estar encendido mientras se prueba la app. La instancia de AWS usa una IP elástica (`100.60.237.85`), por lo que la dirección no cambia al reiniciarla.
