@@ -164,7 +164,11 @@ sequenceDiagram
 | CRUD de servicios (con Swagger y filtro por categoría) | Listo | Sí | Sí | Sí |
 | Carga inicial del catálogo (6 categorías, 31 servicios y ofertas) | Listo | Sí | Sí | Sí |
 | Catálogo conectado al frontend React | Listo | Sí | Sí | Sí |
-| Pruebas unitarias automáticas | Pendiente | No | No | No |
+| Citas: agendar, listar, ver, cambiar estado y eliminar (con Swagger) | Listo | Sí | Sí | Sí |
+| Reglas de citas con 409 (horario ocupado, misma mascota, cita cancelada) | Listo | Sí | Sí | Sí |
+| Servicio con citas no se puede eliminar (409) | Listo | Sí | Sí | Sí |
+| Citas conectadas al frontend React | Listo | Sí | Sí | Sí |
+| Pruebas unitarias automáticas (JUnit y Mockito) | Listo | Sí | Sí | Sí |
 
 ## Rutas
 
@@ -229,6 +233,29 @@ Reglas de negocio:
 - Una mascota no puede tener dos citas el mismo día a la misma hora: **409**.
 - Una cita cancelada no se puede modificar: **409**.
 - Un dueño no puede ver ni cambiar la cita de otra persona: **403**. El dueño solo puede cancelar; confirmar o completar es del personal.
+
+## Pruebas unitarias automáticas
+Están en `src/test/java` y usan JUnit 5 y Mockito (los repositorios se simulan, así que no necesitan MySQL encendido).
+
+| Clase | Prueba | Qué comprueba |
+|---|---|---|
+| `CitaServiceTest` | `confirmarEnUnHorarioOcupadoResponde409` | No se confirma una cita si ya hay otra confirmada en ese horario |
+| `CitaServiceTest` | `confirmarEnUnHorarioLibreCambiaElEstado` | Con el horario libre la cita pasa a `CONFIRMADA` |
+| `CitaServiceTest` | `unDuenoNoPuedeConfirmarSuCita` | El dueño no puede confirmar: solo el personal |
+| `CitaServiceTest` | `unDuenoPuedeCancelarSuCita` | El dueño sí puede cancelar la suya |
+| `CitaServiceTest` | `unDuenoNoPuedeVerLaCitaDeOtro` | Ver la cita de otra persona responde 403 |
+| `CitaServiceTest` | `unaCitaCanceladaNoSePuedeModificar` | Modificar una cita cancelada responde 409 |
+| `CitaServiceTest` | `laMismaMascotaNoPuedeTenerDosCitasALaMismaHora` | La misma mascota no repite día y hora (409) |
+| `CitaServiceTest` | `agendarConUnServicioInexistenteResponde404` | Agendar con un servicio que no existe responde 404 |
+| `ServicioServiceTest` | `noSeEliminaUnServicioQueTieneCitas` | Eliminar un servicio con citas responde 409 |
+
+Además, `VeterinariaBackendApplicationTests` comprueba que el contexto de Spring arranca (necesita MySQL encendido y el `.env`; por eso el comando de abajo solo ejecuta las otras dos clases).
+
+Para ejecutarlas:
+
+```bash
+./mvnw test -Dtest='CitaServiceTest,ServicioServiceTest'
+```
 
 ## Variables del `.env`
 El archivo `.env` no se sube a GitHub. Se crea a partir de `.env.example`.
