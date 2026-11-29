@@ -30,6 +30,121 @@ El mismo backend guarda los usuarios de la página de la veterinaria y de la app
 - Un administrador solo ve y gestiona los usuarios de su propia aplicación.
 - Al arrancar se crea un administrador en cada aplicación con `ADMIN_EMAIL` y `ADMIN_PASSWORD`.
 
+## Diagramas
+
+### Modelo entidad-relación (MySQL)
+
+```mermaid
+erDiagram
+    ROLES ||--o{ USUARIOS : "tiene"
+    CATEGORIAS ||--o{ SERVICIOS : "agrupa"
+    SERVICIOS ||--o{ SERVICIO_INCLUYE : "incluye"
+    USUARIOS ||--o{ CITAS : "agenda"
+    SERVICIOS ||--o{ CITAS : "se solicita en"
+
+    ROLES {
+        bigint id PK
+        varchar nombre UK
+    }
+    USUARIOS {
+        bigint id PK
+        varchar nombre
+        varchar apellidos
+        varchar email "único junto con aplicacion"
+        varchar password_hash "BCrypt"
+        bigint rol_id FK
+        varchar aplicacion "VETERINARIA o KAIJU"
+        boolean activo
+        datetime creado_en
+        varchar rut
+        varchar telefono
+        date fecha_nacimiento
+        varchar region
+        varchar direccion
+    }
+    CATEGORIAS {
+        bigint id PK
+        varchar nombre UK
+        varchar slug UK
+        varchar icono
+        varchar descripcion
+    }
+    SERVICIOS {
+        bigint id PK
+        varchar codigo UK "lo genera el servidor"
+        varchar titulo
+        bigint categoria_id FK
+        varchar especie
+        varchar duracion
+        int precio
+        int descuento
+        varchar observaciones
+        varchar descripcion
+    }
+    SERVICIO_INCLUYE {
+        bigint servicio_id FK
+        varchar item
+    }
+    CITAS {
+        bigint id PK
+        bigint usuario_id FK "dueño que agenda"
+        bigint servicio_id FK
+        varchar mascota
+        varchar especie
+        date fecha
+        time hora
+        varchar estado "PENDIENTE, CONFIRMADA, CANCELADA o COMPLETADA"
+        datetime creada_en
+    }
+```
+
+El correo es único por aplicación (`uk_usuarios_email_aplicacion`) y el RUT se valida como único por aplicación en `UsuarioService`. Una categoría con servicios no se puede eliminar (409), ni un servicio que tiene citas.
+
+### Secuencia: inicio de sesión y llamada protegida
+
+```mermaid
+sequenceDiagram
+    actor U as Usuario
+    participant R as React (Axios)
+    participant F as JwtAuthFilter
+    participant C as Controller
+    participant S as Service
+    participant DB as MySQL
+
+    U->>R: Ingresa correo y contraseña
+    R->>C: POST /api/v1/auth/login
+    C->>S: AuthService.login
+    S->>DB: Busca el usuario por correo y aplicación
+    DB-->>S: Usuario con password_hash y rol
+    S->>S: Compara con BCrypt y verifica que esté activo
+    alt Credenciales incorrectas
+        S-->>R: 401 "Credenciales incorrectas"
+    else Credenciales correctas
+        S->>S: JwtService genera el JWT con rol, aplicación y vigencia
+        S-->>R: 200 accessToken
+        R->>R: Guarda la sesión en sessionStorage
+    end
+
+    U->>R: Abre una pantalla protegida
+    R->>F: GET /api/v1/usuarios con Authorization Bearer
+    F->>F: Valida firma, emisor, audiencia y vencimiento
+    F->>DB: Consulta que el usuario siga activo
+    alt Token ausente, alterado, vencido o usuario inactivo
+        F-->>R: 401
+    else Token válido
+        F->>C: Pasa la solicitud con el rol del usuario
+        C->>C: PreAuthorize revisa el rol
+        alt Rol insuficiente
+            C-->>R: 403
+        else Rol permitido
+            C->>S: Ejecuta la operación
+            S->>DB: Consulta o modifica datos
+            DB-->>S: Resultado
+            S-->>R: 200 con los datos
+        end
+    end
+```
+
 ## Estado del avance
 | Operación | Estado | Diseñado | Implementado | Probado |
 |---|---|---|---|---|
@@ -98,6 +213,22 @@ Código en los paquetes `categoria` y `servicio`. Cada servicio pertenece a una 
 - `ServiciosIniciales` crea los 31 servicios desde `src/main/resources/data/servicios.json`, con sus códigos originales, y les asigna el descuento de `data/ofertas.json`.
 
 Si ya hay datos, no se modifica nada, así se conservan los cambios del administrador.
+
+## Citas (flujo principal)
+
+| Método | Ruta | Acceso |
+|---|---|---|
+| GET | `/api/v1/citas` | Dueño (solo las suyas), Recepcionista y Administrador (todas) de la VETERINARIA |
+| GET | `/api/v1/citas/{id}` | Dueño de la cita, Recepcionista o Administrador |
+| POST | `/api/v1/citas` | Solo dueño (queda `PENDIENTE`) |
+| PATCH | `/api/v1/citas/{id}/estado` | Dueño (solo cancelar las suyas), Recepcionista y Administrador |
+| DELETE | `/api/v1/citas/{id}` | Solo Administrador |
+
+Reglas de negocio:
+- No se confirma una cita en un horario que ya tiene otra cita confirmada: **409**.
+- Una mascota no puede tener dos citas el mismo día a la misma hora: **409**.
+- Una cita cancelada no se puede modificar: **409**.
+- Un dueño no puede ver ni cambiar la cita de otra persona: **403**. El dueño solo puede cancelar; confirmar o completar es del personal.
 
 ## Variables del `.env`
 El archivo `.env` no se sube a GitHub. Se crea a partir de `.env.example`.
