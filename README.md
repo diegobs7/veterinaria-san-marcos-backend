@@ -348,6 +348,21 @@ En Swagger y con `curl`, como administrador de VETERINARIA salvo donde se indica
 | 45 | Admin KAIJU crea un servicio | 403 | 403 |
 | 46 | Página de React: catálogo público, CRUD del administrador y mensaje de error con el backend apagado | Funciona | Funciona |
 
+## Pruebas de citas (29-nov-2026)
+En Swagger y desde la página de React, con una cuenta de dueño, otra de administrador y una de recepcionista.
+
+| # | Prueba | Esperado | Obtenido |
+|---|--------|----------|----------|
+| 47 | Dueño agenda una cita | 201, estado PENDIENTE | 201 (SOL-0002, PENDIENTE) |
+| 48 | Dueño lista sus citas | 200, solo las suyas | 200 |
+| 49 | Administrador confirma la cita | 200, estado CONFIRMADA | 200 |
+| 50 | Se confirma otra cita en el mismo horario | 409 | 409 "El horario ya está ocupado por otra cita confirmada" |
+| 51 | Dueño intenta confirmar su cita | 403 | 403 "Solo puedes cancelar tus citas" |
+| 52 | Dueño cancela su cita | 200, estado CANCELADA | 200 |
+| 53 | Administrador modifica una cita cancelada | 409 | 409 "Una cita cancelada no se puede modificar" |
+| 54 | Se elimina un servicio que tiene citas | 409 | 409 "No se puede eliminar un servicio que tiene citas" |
+| 55 | La misma mascota repite día y hora (desde la página) | 409 | 409 "Tu mascota ya tiene una cita ese día a esa hora" |
+
 ## Uso desde la app PocketTrack Kaiju
 
 La app Android **PocketTrackKaiju** (https://github.com/diegobs7/PocketTrackKaiju) usa este backend para sus usuarios. Todas sus cuentas pertenecen a la aplicación `KAIJU`, así que no se mezclan con las de la página de la veterinaria.
