@@ -396,3 +396,5 @@ La edición usa `GET` antes del `PUT` porque el `PUT` reemplaza el perfil comple
    - Celular real con el backend en el computador: la IP local del computador, por ejemplo `http://192.168.1.20:8080/`, con ambos en la misma red.
 
 **Importante:** el backend debe estar encendido mientras se prueba la app. La instancia de AWS usa una IP elástica (`100.60.237.85`), por lo que la dirección no cambia al reiniciarla.
+
+Link Drive: https://drive.google.com/drive/folders/1V6GZy7kpqRMFlPZa9oV5EDltnO8Kaddy?usp=sharing
