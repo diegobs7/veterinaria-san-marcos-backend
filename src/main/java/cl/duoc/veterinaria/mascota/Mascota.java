@@ -41,11 +41,14 @@ public class Mascota {
     @Column(nullable = false)
     private boolean esterilizada;
 
+    @Column(length = 255)
+    private String comentario;
+
     protected Mascota() {
     }
 
     public Mascota(Usuario dueno, String nombre, String especie, String raza,
-                   String sexo, LocalDate fechaNacimiento, boolean esterilizada) {
+                   String sexo, LocalDate fechaNacimiento, boolean esterilizada, String comentario) {
         this.dueno = dueno;
         this.nombre = nombre;
         this.especie = especie;
@@ -53,6 +56,7 @@ public class Mascota {
         this.sexo = sexo;
         this.fechaNacimiento = fechaNacimiento;
         this.esterilizada = esterilizada;
+        this.comentario = comentario;
     }
 
     public Long getId() { return id; }
@@ -69,4 +73,6 @@ public class Mascota {
     public void setFechaNacimiento(LocalDate fechaNacimiento) { this.fechaNacimiento = fechaNacimiento; }
     public boolean isEsterilizada() { return esterilizada; }
     public void setEsterilizada(boolean esterilizada) { this.esterilizada = esterilizada; }
+    public String getComentario() { return comentario; }
+    public void setComentario(String comentario) { this.comentario = comentario; }
 }

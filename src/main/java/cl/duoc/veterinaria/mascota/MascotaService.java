@@ -52,7 +52,7 @@ public class MascotaService {
         }
 
         Mascota m = new Mascota(dueno, nombre, r.especie().trim(), limpiar(r.raza()),
-                limpiar(r.sexo()), r.fechaNacimiento(), r.esterilizada());
+                limpiar(r.sexo()), r.fechaNacimiento(), r.esterilizada(), limpiar(r.comentario()));
         return MascotaResponse.de(mascotas.save(m));
     }
 
@@ -72,6 +72,7 @@ public class MascotaService {
         m.setSexo(limpiar(r.sexo()));
         m.setFechaNacimiento(r.fechaNacimiento());
         m.setEsterilizada(r.esterilizada());
+        m.setComentario(limpiar(r.comentario()));
         return MascotaResponse.de(m);
     }
 

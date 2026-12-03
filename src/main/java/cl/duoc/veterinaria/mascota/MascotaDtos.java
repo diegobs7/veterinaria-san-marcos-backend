@@ -29,7 +29,10 @@ public final class MascotaDtos {
             @Past(message = "La fecha de nacimiento debe ser anterior a hoy")
             LocalDate fechaNacimiento,
 
-            boolean esterilizada) {
+            boolean esterilizada,
+        
+            @Size(max = 255, message = "El comentario tiene un maximo de 255 caracteres")
+            String comentario) {
     }
 
     public record MascotaResponse(
@@ -40,7 +43,8 @@ public final class MascotaDtos {
             String raza,
             String sexo,
             LocalDate fechaNacimiento,
-            boolean esterilizada) {
+            boolean esterilizada,
+            String comentario) {
 
         public static MascotaResponse de(Mascota m) {
             return new MascotaResponse(
@@ -51,7 +55,8 @@ public final class MascotaDtos {
                     m.getRaza(),
                     m.getSexo(),
                     m.getFechaNacimiento(),
-                    m.isEsterilizada());
+                    m.isEsterilizada(),
+                    m.getComentario());
         }
     }
 }

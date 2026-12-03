@@ -50,12 +50,12 @@ class MascotaServiceTest {
     void preparar() {
         ana = new Usuario("Ana", "ana@duocuc.cl", "hash", null, Aplicacion.VETERINARIA);
         ReflectionTestUtils.setField(ana, "id", 5L);
-        rocky = new Mascota(ana, "Rocky", "Perro", "Labrador", "Macho", LocalDate.of(2020, 5, 10), true);
+        rocky = new Mascota(ana, "Rocky", "Perro", "Labrador", "Macho", LocalDate.of(2020, 5, 10), true, null);
         ReflectionTestUtils.setField(rocky, "id", 7L);
     }
 
     private MascotaRequest request(String nombre) {
-        return new MascotaRequest(nombre, "Gato", "", "Hembra", null, false);
+        return new MascotaRequest(nombre, "Gato", "", "Hembra", null, false, "  Muy juguetona  ");
     }
 
     @Test
@@ -69,6 +69,7 @@ class MascotaServiceTest {
         assertThat(r.nombre()).isEqualTo("Luna");
         assertThat(r.duenoId()).isEqualTo(5L);
         assertThat(r.raza()).isNull(); // la raza vacía se guarda como null
+        assertThat(r.comentario()).isEqualTo("Muy juguetona");
     }
 
     @Test
@@ -130,6 +131,7 @@ class MascotaServiceTest {
         assertThat(r.nombre()).isEqualTo("Rocco");
         assertThat(r.especie()).isEqualTo("Gato");
         assertThat(r.esterilizada()).isFalse();
+        assertThat(r.comentario()).isEqualTo("Muy juguetona");
     }
 
     @Test
