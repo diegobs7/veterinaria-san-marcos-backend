@@ -40,4 +40,7 @@ public interface CitaRepository extends JpaRepository<Cita, Long> {
             order by count(c) desc, s.titulo
             """)
     List<ConteoPorServicio> contarPorServicio(@Param("desde") LocalDate desde, @Param("hasta") LocalDate hasta);
+
+        List<Cita> findByFechaAndEstadoOrderByHoraAsc(LocalDate fecha, EstadoCita estado);
+
 }

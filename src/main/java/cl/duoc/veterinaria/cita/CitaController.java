@@ -7,6 +7,9 @@ import static cl.duoc.veterinaria.security.Permisos.USUARIO_VETERINARIA;
 import cl.duoc.veterinaria.cita.CitaDtos.CambioEstadoRequest;
 import cl.duoc.veterinaria.cita.CitaDtos.CitaRequest;
 import cl.duoc.veterinaria.cita.CitaDtos.CitaResponse;
+import cl.duoc.veterinaria.cita.CitaDtos.ComprobanteCitaResponse;
+import cl.duoc.veterinaria.cita.CitaDtos.DisponibilidadResponse;
+import cl.duoc.veterinaria.cita.CitaDtos.ReagendarCitaRequest;
 import cl.duoc.veterinaria.security.UsuarioPrincipal;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -14,7 +17,9 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import java.time.LocalDate;
 import java.util.List;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -23,7 +28,7 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api/v1/citas")
 @Tag(name = "Citas")
-@SecurityRequirement(name = "bearerAuth") // todas las rutas de citas piden token
+@SecurityRequirement(name = "bearerAuth")
 public class CitaController {
 
     private final CitaService servicio;
@@ -34,13 +39,28 @@ public class CitaController {
 
     @GetMapping
     @PreAuthorize(USUARIO_VETERINARIA)
-    @Operation(summary = "Listar citas: el dueño ve solo las suyas; el administrador y el recepcionista ven todas")
+    @Operation(summary = "Listar citas: dueño ve las suyas; personal ve todas; administrador puede filtrar por usuarioId")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Lista de citas"),
             @ApiResponse(responseCode = "401", description = "Token ausente, inválido o vencido"),
+            @ApiResponse(responseCode = "403", description = "Usuario de otra aplicación o intenta filtrar por usuarioId sin ser administrador")})
+    public List<CitaResponse> listar(
+            @RequestParam(required = false) Long usuarioId,
+            @AuthenticationPrincipal UsuarioPrincipal quien) {
+        return servicio.listar(quien, usuarioId);
+    }
+
+    @GetMapping("/disponibilidad")
+    @PreAuthorize(USUARIO_VETERINARIA)
+    @Operation(summary = "Consultar bloques horarios configurados, ocupados y disponibles para una fecha")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Disponibilidad del día"),
+            @ApiResponse(responseCode = "400", description = "Fecha ausente o mal formateada (usar YYYY-MM-DD)"),
+            @ApiResponse(responseCode = "401", description = "Token ausente, inválido o vencido"),
             @ApiResponse(responseCode = "403", description = "Usuario de otra aplicación")})
-    public List<CitaResponse> listar(@AuthenticationPrincipal UsuarioPrincipal quien) {
-        return servicio.listar(quien);
+    public DisponibilidadResponse disponibilidad(
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fecha) {
+        return servicio.disponibilidad(fecha);
     }
 
     @GetMapping("/{id}")
@@ -53,6 +73,19 @@ public class CitaController {
             @ApiResponse(responseCode = "404", description = "Cita inexistente")})
     public CitaResponse obtener(@PathVariable Long id, @AuthenticationPrincipal UsuarioPrincipal quien) {
         return servicio.obtener(id, quien);
+    }
+
+    @GetMapping("/{id}/comprobante")
+    @PreAuthorize(USUARIO_VETERINARIA)
+    @Operation(summary = "Obtener el comprobante de una cita. El dueño solo puede ver los suyos")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Comprobante generado"),
+            @ApiResponse(responseCode = "401", description = "Token ausente, inválido o vencido"),
+            @ApiResponse(responseCode = "403", description = "El comprobante pertenece a otro dueño"),
+            @ApiResponse(responseCode = "404", description = "Cita inexistente")})
+    public ComprobanteCitaResponse comprobante(@PathVariable Long id,
+                                               @AuthenticationPrincipal UsuarioPrincipal quien) {
+        return servicio.comprobante(id, quien);
     }
 
     @PostMapping
@@ -83,6 +116,22 @@ public class CitaController {
     public CitaResponse cambiarEstado(@PathVariable Long id, @Valid @RequestBody CambioEstadoRequest body,
                                       @AuthenticationPrincipal UsuarioPrincipal quien) {
         return servicio.cambiarEstado(id, body.estado(), quien);
+    }
+
+    @PatchMapping("/{id}/reagendar")
+    @PreAuthorize(USUARIO_VETERINARIA)
+    @Operation(summary = "Reagendar fecha y hora de una cita (solo personal). Vuelve a estado PENDIENTE")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Cita reagendada"),
+            @ApiResponse(responseCode = "400", description = "Fecha pasada, hora inválida o fuera de los bloques de atención"),
+            @ApiResponse(responseCode = "401", description = "Token ausente, inválido o vencido"),
+            @ApiResponse(responseCode = "403", description = "Solo el personal puede reagendar citas"),
+            @ApiResponse(responseCode = "404", description = "Cita inexistente"),
+            @ApiResponse(responseCode = "409", description = "Horario ocupado por otra cita confirmada, o cita cancelada/completada")})
+    public CitaResponse reagendar(@PathVariable Long id,
+                                  @Valid @RequestBody ReagendarCitaRequest body,
+                                  @AuthenticationPrincipal UsuarioPrincipal quien) {
+        return servicio.reagendar(id, body, quien);
     }
 
     @DeleteMapping("/{id}")

@@ -59,6 +59,12 @@ public class Cita {
         this.hora = hora;
     }
 
+    public void reagendar(LocalDate nuevaFecha, LocalTime nuevaHora) {
+        this.fecha = nuevaFecha;
+        this.hora = nuevaHora;
+        this.estado = EstadoCita.PENDIENTE;
+    }
+
     public String getCodigo() {
         return id == null ? null : String.format("SOL-%04d", id);
     }
