@@ -4,7 +4,6 @@ import jakarta.validation.constraints.FutureOrPresent;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
-import jakarta.validation.constraints.Size;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -14,18 +13,13 @@ public final class CitaDtos {
     private CitaDtos() {
     }
 
-    // Lo que envía el dueño al agendar. El dueño sale del token, no del cuerpo
+    // Lo que envía el dueño al agendar. El dueño sale del token y la mascota se valida por id
     public record CitaRequest(
             @NotNull(message = "Debes indicar el servicio")
             Long servicioId,
 
-            @NotBlank(message = "Debes indicar la mascota")
-            @Size(max = 60, message = "El nombre de la mascota admite hasta 60 caracteres")
-            String mascota,
-
-            @NotBlank(message = "Debes indicar la especie")
-            @Size(max = 30, message = "La especie admite hasta 30 caracteres")
-            String especie,
+            @NotNull(message = "Debes indicar la mascota")
+            Long mascotaId,
 
             @NotNull(message = "Debes indicar la fecha")
             @FutureOrPresent(message = "La fecha no puede estar en el pasado")
@@ -64,10 +58,11 @@ public final class CitaDtos {
             LocalDateTime fechaEmision,
             String dueno,
             String correoDueno,
+            Long mascotaId,
             String mascota,
             String especie,
             String servicio,
-            Integer precio, // Si en Servicio.java getPrecio() devuelve BigDecimal o Long, cambia Integer por ese tipo
+            Integer precio,
             LocalDate fecha,
             String hora,
             EstadoCita estado) {
@@ -83,8 +78,9 @@ public final class CitaDtos {
                     c.getCreadaEn(),
                     dueno,
                     c.getUsuario().getEmail(),
-                    c.getMascota(),
-                    c.getEspecie(),
+                    c.getMascota().getId(),
+                    c.getMascota().getNombre(),
+                    c.getMascota().getEspecie(),
                     c.getServicio().getTitulo(),
                     c.getServicio().getPrecio(),
                     c.getFecha(),
@@ -101,6 +97,7 @@ public final class CitaDtos {
             String correo,
             Long servicioId,
             String servicio,
+            Long mascotaId,
             String mascota,
             String especie,
             LocalDate fecha,
@@ -121,8 +118,9 @@ public final class CitaDtos {
                     c.getUsuario().getEmail(),
                     c.getServicio().getId(),
                     c.getServicio().getTitulo(),
-                    c.getMascota(),
-                    c.getEspecie(),
+                    c.getMascota().getId(),
+                    c.getMascota().getNombre(),
+                    c.getMascota().getEspecie(),
                     c.getFecha(),
                     c.getHora().toString(),
                     c.getEstado(),

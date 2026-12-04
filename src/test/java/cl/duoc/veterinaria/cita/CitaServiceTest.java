@@ -4,14 +4,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import cl.duoc.veterinaria.cita.CitaDtos.CitaRequest;
+import cl.duoc.veterinaria.cita.CitaDtos.ReagendarCitaRequest;
 import cl.duoc.veterinaria.common.ApiException;
+import cl.duoc.veterinaria.mascota.Mascota;
+import cl.duoc.veterinaria.mascota.MascotaRepository;
 import cl.duoc.veterinaria.security.UsuarioPrincipal;
 import cl.duoc.veterinaria.servicio.Servicio;
 import cl.duoc.veterinaria.servicio.ServicioRepository;
@@ -30,7 +32,6 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
 import org.springframework.test.util.ReflectionTestUtils;
 
-// Pruebas unitarias de las reglas de las citas. No necesitan MySQL: los repositorios se simulan con Mockito
 @ExtendWith(MockitoExtension.class)
 class CitaServiceTest {
 
@@ -40,6 +41,8 @@ class CitaServiceTest {
     private ServicioRepository servicios;
     @Mock
     private UsuarioRepository usuarios;
+    @Mock
+    private MascotaRepository mascotas;
 
     @InjectMocks
     private CitaService servicio;
@@ -52,16 +55,30 @@ class CitaServiceTest {
     private static final LocalTime HORA = LocalTime.of(10, 0);
 
     private Usuario ana;
+    private Usuario beto;
     private Servicio consulta;
+    private Mascota firulais;
+    private Mascota rockyAjeno;
     private Cita cita;
 
     @BeforeEach
     void preparar() {
         ana = new Usuario("Ana", "ana@duocuc.cl", "hash", null, Aplicacion.VETERINARIA);
         ReflectionTestUtils.setField(ana, "id", 5L);
+
+        beto = new Usuario("Beto", "beto@duocuc.cl", "hash", null, Aplicacion.VETERINARIA);
+        ReflectionTestUtils.setField(beto, "id", 9L);
+
         consulta = new Servicio("SV001", "Consulta general", null, "Perro / Gato", "30 min", 15000);
         ReflectionTestUtils.setField(consulta, "id", 1L);
-        cita = new Cita(ana, consulta, "Firulais", "Perro", FECHA, HORA);
+
+        firulais = new Mascota(ana, "Firulais", "Perro", "Mestizo", "Macho", null, false, null);
+        ReflectionTestUtils.setField(firulais, "id", 11L);
+
+        rockyAjeno = new Mascota(beto, "Rocky", "Perro", "Labrador", "Macho", null, true, null);
+        ReflectionTestUtils.setField(rockyAjeno, "id", 22L);
+
+        cita = new Cita(ana, consulta, firulais, FECHA, HORA);
         ReflectionTestUtils.setField(cita, "id", 7L);
     }
 
@@ -87,6 +104,8 @@ class CitaServiceTest {
         assertThat(respuesta.estado()).isEqualTo(EstadoCita.CONFIRMADA);
         assertThat(respuesta.codigo()).isEqualTo("SOL-0007");
         assertThat(respuesta.hora()).isEqualTo("10:00");
+        assertThat(respuesta.mascotaId()).isEqualTo(11L);
+        assertThat(respuesta.mascota()).isEqualTo("Firulais");
     }
 
     @Test
@@ -130,10 +149,11 @@ class CitaServiceTest {
     void laMismaMascotaNoPuedeTenerDosCitasALaMismaHora() {
         when(servicios.findById(1L)).thenReturn(Optional.of(consulta));
         when(usuarios.findById(5L)).thenReturn(Optional.of(ana));
-        when(citas.existsByUsuarioIdAndMascotaIgnoreCaseAndFechaAndHoraAndEstadoNot(
-                eq(5L), eq("Firulais"), eq(FECHA), eq(HORA), eq(EstadoCita.CANCELADA))).thenReturn(true);
+        when(mascotas.findById(11L)).thenReturn(Optional.of(firulais));
+        when(citas.existsByMascotaIdAndFechaAndHoraAndEstadoNot(
+                eq(11L), eq(FECHA), eq(HORA), eq(EstadoCita.CANCELADA))).thenReturn(true);
 
-        CitaRequest pedido = new CitaRequest(1L, "Firulais", "Perro", FECHA, "10:00");
+        CitaRequest pedido = new CitaRequest(1L, 11L, FECHA, "10:00");
 
         assertThatThrownBy(() -> servicio.crear(pedido, DUENO))
                 .isInstanceOf(ApiException.class)
@@ -146,13 +166,60 @@ class CitaServiceTest {
     void agendarConUnServicioInexistenteResponde404() {
         when(servicios.findById(anyLong())).thenReturn(Optional.empty());
 
-        CitaRequest pedido = new CitaRequest(99L, "Firulais", "Perro", FECHA, "10:00");
+        CitaRequest pedido = new CitaRequest(99L, 11L, FECHA, "10:00");
 
         assertThatThrownBy(() -> servicio.crear(pedido, DUENO))
                 .isInstanceOf(ApiException.class)
                 .extracting("status").isEqualTo(HttpStatus.NOT_FOUND);
         verify(usuarios, never()).findById(anyLong());
-        verify(citas, never()).existsByUsuarioIdAndMascotaIgnoreCaseAndFechaAndHoraAndEstadoNot(
-                anyLong(), anyString(), any(), any(), any());
+        verify(mascotas, never()).findById(anyLong());
+        verify(citas, never()).existsByMascotaIdAndFechaAndHoraAndEstadoNot(anyLong(), any(), any(), any());
+    }
+
+    @Test
+    void agendarConMascotaDeOtroDuenoResponde403() {
+        when(servicios.findById(1L)).thenReturn(Optional.of(consulta));
+        when(usuarios.findById(5L)).thenReturn(Optional.of(ana));
+        when(mascotas.findById(22L)).thenReturn(Optional.of(rockyAjeno));
+
+        CitaRequest pedido = new CitaRequest(1L, 22L, FECHA, "10:00");
+
+        assertThatThrownBy(() -> servicio.crear(pedido, DUENO))
+                .isInstanceOf(ApiException.class)
+                .extracting("status").isEqualTo(HttpStatus.FORBIDDEN);
+        verify(citas, never()).save(any());
+    }
+
+    @Test
+    void reagendarEnHorarioOcupadoResponde409() {
+        LocalDate nuevaFecha = FECHA.plusDays(1);
+        LocalTime nuevaHora = LocalTime.of(11, 0);
+        when(citas.findById(7L)).thenReturn(Optional.of(cita));
+        when(citas.existsByFechaAndHoraAndEstadoAndIdNot(nuevaFecha, nuevaHora, EstadoCita.CONFIRMADA, 7L))
+                .thenReturn(true);
+
+        ReagendarCitaRequest pedido = new ReagendarCitaRequest(nuevaFecha, "11:00");
+
+        assertThatThrownBy(() -> servicio.reagendar(7L, pedido, RECEPCIONISTA))
+                .isInstanceOf(ApiException.class)
+                .extracting("status").isEqualTo(HttpStatus.CONFLICT);
+        assertThat(cita.getFecha()).isEqualTo(FECHA);
+        assertThat(cita.getHora()).isEqualTo(HORA);
+    }
+
+    @Test
+    void verComprobanteDeOtroDuenoResponde403() {
+        when(citas.findById(7L)).thenReturn(Optional.of(cita));
+
+        assertThatThrownBy(() -> servicio.comprobante(7L, OTRO_DUENO))
+                .isInstanceOf(ApiException.class)
+                .extracting("status").isEqualTo(HttpStatus.FORBIDDEN);
+    }
+
+    @Test
+    void filtrarPorUsuarioIdSinRolAdminResponde403() {
+        assertThatThrownBy(() -> servicio.listar(RECEPCIONISTA, 5L))
+                .isInstanceOf(ApiException.class)
+                .extracting("status").isEqualTo(HttpStatus.FORBIDDEN);
     }
 }

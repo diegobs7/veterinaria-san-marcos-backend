@@ -6,6 +6,8 @@ import cl.duoc.veterinaria.cita.CitaDtos.ComprobanteCitaResponse;
 import cl.duoc.veterinaria.cita.CitaDtos.DisponibilidadResponse;
 import cl.duoc.veterinaria.cita.CitaDtos.ReagendarCitaRequest;
 import cl.duoc.veterinaria.common.ApiException;
+import cl.duoc.veterinaria.mascota.Mascota;
+import cl.duoc.veterinaria.mascota.MascotaRepository;
 import cl.duoc.veterinaria.security.UsuarioPrincipal;
 import cl.duoc.veterinaria.servicio.Servicio;
 import cl.duoc.veterinaria.servicio.ServicioRepository;
@@ -32,6 +34,7 @@ public class CitaService {
     private final CitaRepository citas;
     private final ServicioRepository servicios;
     private final UsuarioRepository usuarios;
+    private final MascotaRepository mascotas;
     private final List<String> bloquesAtencion;
 
     @Autowired
@@ -39,19 +42,22 @@ public class CitaService {
             CitaRepository citas,
             ServicioRepository servicios,
             UsuarioRepository usuarios,
+            MascotaRepository mascotas,
             @Value("${app.agenda.bloques:09:00,09:30,10:00,10:30,11:00,11:30,12:00,14:00,14:30,15:00,15:30,16:00,16:30,17:00,17:30}")
             List<String> bloquesAtencion) {
         this.citas = citas;
         this.servicios = servicios;
         this.usuarios = usuarios;
+        this.mascotas = mascotas;
         this.bloquesAtencion = (bloquesAtencion == null || bloquesAtencion.isEmpty())
                 ? BLOQUES_POR_DEFECTO
                 : bloquesAtencion.stream().map(String::trim).toList();
     }
 
-    // Mantiene compatibilidad con pruebas unitarias que instancian con 3 argumentos
-    public CitaService(CitaRepository citas, ServicioRepository servicios, UsuarioRepository usuarios) {
-        this(citas, servicios, usuarios, BLOQUES_POR_DEFECTO);
+    // Mantiene compatibilidad si alguien instancia con 4 dependencias sin bloques explícitos
+    public CitaService(CitaRepository citas, ServicioRepository servicios,
+                       UsuarioRepository usuarios, MascotaRepository mascotas) {
+        this(citas, servicios, usuarios, mascotas, BLOQUES_POR_DEFECTO);
     }
 
     @Transactional(readOnly = true)
@@ -108,15 +114,20 @@ public class CitaService {
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "El servicio indicado no existe"));
         Usuario dueno = usuarios.findById(quien.id())
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Usuario no encontrado"));
-        String mascota = r.mascota().trim();
-        LocalTime hora = LocalTime.parse(r.hora());
+        Mascota mascota = mascotas.findById(r.mascotaId())
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "La mascota indicada no existe"));
 
-        if (citas.existsByUsuarioIdAndMascotaIgnoreCaseAndFechaAndHoraAndEstadoNot(
-                dueno.getId(), mascota, r.fecha(), hora, EstadoCita.CANCELADA)) {
+        if (!mascota.getDueno().getId().equals(dueno.getId())) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "No puedes agendar una cita para la mascota de otro dueño");
+        }
+
+        LocalTime hora = LocalTime.parse(r.hora());
+        if (citas.existsByMascotaIdAndFechaAndHoraAndEstadoNot(
+                mascota.getId(), r.fecha(), hora, EstadoCita.CANCELADA)) {
             throw new ApiException(HttpStatus.CONFLICT, "Tu mascota ya tiene una cita ese día a esa hora");
         }
 
-        Cita c = new Cita(dueno, servicio, mascota, r.especie().trim(), r.fecha(), hora);
+        Cita c = new Cita(dueno, servicio, mascota, r.fecha(), hora);
         return CitaResponse.de(citas.save(c));
     }
 
