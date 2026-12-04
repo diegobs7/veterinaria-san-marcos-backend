@@ -8,8 +8,10 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
+import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "mascotas")
@@ -44,6 +46,14 @@ public class Mascota {
     @Column(length = 255)
     private String comentario;
 
+    @Column(name = "creada_en", nullable = false, updatable = false)
+    private LocalDateTime creadaEn;
+
+    @PrePersist
+    void alCrear() {
+        this.creadaEn = LocalDateTime.now();
+    }
+
     protected Mascota() {
     }
 
@@ -75,4 +85,5 @@ public class Mascota {
     public void setEsterilizada(boolean esterilizada) { this.esterilizada = esterilizada; }
     public String getComentario() { return comentario; }
     public void setComentario(String comentario) { this.comentario = comentario; }
+    public LocalDateTime getCreadaEn() { return creadaEn; }
 }
