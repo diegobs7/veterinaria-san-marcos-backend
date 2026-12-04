@@ -4,6 +4,8 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.List;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 public interface CitaRepository extends JpaRepository<Cita, Long> {
 
@@ -19,4 +21,23 @@ public interface CitaRepository extends JpaRepository<Cita, Long> {
 
     // Para no borrar un servicio que tiene citas
     boolean existsByServicioId(Long servicioId);
+
+    // Reporte de atenciones: citas del período agrupadas por estado (según la fecha de la cita)
+    @Query("""
+            select c.estado as estado, count(c) as total
+            from Cita c
+            where c.fecha between :desde and :hasta
+            group by c.estado
+            """)
+    List<ConteoPorEstado> contarPorEstado(@Param("desde") LocalDate desde, @Param("hasta") LocalDate hasta);
+
+    // Reporte de atenciones: citas del período agrupadas por servicio, de la más pedida a la menos pedida
+    @Query("""
+            select s.id as servicioId, s.titulo as servicio, count(c) as total
+            from Cita c join c.servicio s
+            where c.fecha between :desde and :hasta
+            group by s.id, s.titulo
+            order by count(c) desc, s.titulo
+            """)
+    List<ConteoPorServicio> contarPorServicio(@Param("desde") LocalDate desde, @Param("hasta") LocalDate hasta);
 }
