@@ -6,6 +6,7 @@ import cl.duoc.veterinaria.cita.CitaDtos.ComprobanteCitaResponse;
 import cl.duoc.veterinaria.cita.CitaDtos.DisponibilidadResponse;
 import cl.duoc.veterinaria.cita.CitaDtos.ReagendarCitaRequest;
 import cl.duoc.veterinaria.common.ApiException;
+import cl.duoc.veterinaria.common.ZonaHoraria;
 import cl.duoc.veterinaria.mascota.Mascota;
 import cl.duoc.veterinaria.mascota.MascotaRepository;
 import cl.duoc.veterinaria.security.UsuarioPrincipal;
@@ -14,6 +15,7 @@ import cl.duoc.veterinaria.servicio.ServicioRepository;
 import cl.duoc.veterinaria.usuario.Usuario;
 import cl.duoc.veterinaria.usuario.UsuarioRepository;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.List;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -81,15 +83,24 @@ public class CitaService {
         return lista.stream().map(CitaResponse::de).toList();
     }
 
+    // Bloques configurados, ocupados (citas CONFIRMADAS) y disponibles.
+    // Una fecha pasada no tiene bloques disponibles, y hoy solo quedan los que aún no han pasado
     @Transactional(readOnly = true)
     public DisponibilidadResponse disponibilidad(LocalDate fecha) {
+        LocalDateTime ahora = LocalDateTime.now(ZonaHoraria.CHILE);
+        if (fecha.isBefore(ahora.toLocalDate())) {
+            return new DisponibilidadResponse(fecha, bloquesAtencion, List.of(), List.of());
+        }
+
         List<String> ocupados = citas.findByFechaAndEstadoOrderByHoraAsc(fecha, EstadoCita.CONFIRMADA)
                 .stream()
                 .map(c -> c.getHora().toString())
                 .distinct()
                 .toList();
+        boolean esHoy = fecha.equals(ahora.toLocalDate());
         List<String> disponibles = bloquesAtencion.stream()
                 .filter(bloque -> !ocupados.contains(bloque))
+                .filter(bloque -> !esHoy || LocalTime.parse(bloque).isAfter(ahora.toLocalTime()))
                 .toList();
         return new DisponibilidadResponse(fecha, bloquesAtencion, ocupados, disponibles);
     }
@@ -110,6 +121,9 @@ public class CitaService {
 
     @Transactional
     public CitaResponse crear(CitaRequest r, UsuarioPrincipal quien) {
+        // Primero lo que no necesita la base de datos: bloque válido y fecha/hora no pasada
+        LocalTime hora = validarHorario(r.fecha(), r.hora());
+
         Servicio servicio = servicios.findById(r.servicioId())
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "El servicio indicado no existe"));
         Usuario dueno = usuarios.findById(quien.id())
@@ -121,7 +135,6 @@ public class CitaService {
             throw new ApiException(HttpStatus.FORBIDDEN, "No puedes agendar una cita para la mascota de otro dueño");
         }
 
-        LocalTime hora = LocalTime.parse(r.hora());
         if (citas.existsByMascotaIdAndFechaAndHoraAndEstadoNot(
                 mascota.getId(), r.fecha(), hora, EstadoCita.CANCELADA)) {
             throw new ApiException(HttpStatus.CONFLICT, "Tu mascota ya tiene una cita ese día a esa hora");
@@ -142,6 +155,13 @@ public class CitaService {
         if (c.getEstado() == EstadoCita.CANCELADA) {
             throw new ApiException(HttpStatus.CONFLICT, "Una cita cancelada no se puede modificar");
         }
+        if (c.getEstado() == EstadoCita.COMPLETADA) {
+            throw new ApiException(HttpStatus.CONFLICT, "Una cita completada no se puede modificar");
+        }
+        if (!c.getEstado().puedePasarA(nuevo)) {
+            throw new ApiException(HttpStatus.CONFLICT,
+                    "No se puede pasar una cita de " + c.getEstado() + " a " + nuevo);
+        }
         if (nuevo == EstadoCita.CONFIRMADA && citas.existsByFechaAndHoraAndEstadoAndIdNot(
                 c.getFecha(), c.getHora(), EstadoCita.CONFIRMADA, c.getId())) {
             throw new ApiException(HttpStatus.CONFLICT, "El horario ya está ocupado por otra cita confirmada");
@@ -160,10 +180,7 @@ public class CitaService {
         if (c.getEstado() == EstadoCita.CANCELADA || c.getEstado() == EstadoCita.COMPLETADA) {
             throw new ApiException(HttpStatus.CONFLICT, "No se puede reagendar una cita cancelada o completada");
         }
-        if (!bloquesAtencion.contains(r.hora())) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "La hora indicada no corresponde a un bloque de atención válido");
-        }
-        LocalTime nuevaHora = LocalTime.parse(r.hora());
+        LocalTime nuevaHora = validarHorario(r.fecha(), r.hora());
         if (citas.existsByFechaAndHoraAndEstadoAndIdNot(
                 r.fecha(), nuevaHora, EstadoCita.CONFIRMADA, c.getId())) {
             throw new ApiException(HttpStatus.CONFLICT, "El horario ya está ocupado por otra cita confirmada");
@@ -176,6 +193,18 @@ public class CitaService {
     @Transactional
     public void eliminar(Long id) {
         citas.delete(buscar(id));
+    }
+
+    // La hora debe ser un bloque de atención y el momento elegido no puede haber pasado (hora de Chile)
+    private LocalTime validarHorario(LocalDate fecha, String horaTexto) {
+        if (!bloquesAtencion.contains(horaTexto)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "La hora indicada no corresponde a un bloque de atención válido");
+        }
+        LocalTime hora = LocalTime.parse(horaTexto);
+        if (LocalDateTime.of(fecha, hora).isBefore(LocalDateTime.now(ZonaHoraria.CHILE))) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "La fecha y la hora elegidas ya pasaron");
+        }
+        return hora;
     }
 
     private Cita buscar(Long id) {
