@@ -1,6 +1,6 @@
 package cl.duoc.veterinaria.cita;
 
-import jakarta.validation.constraints.FutureOrPresent;
+import cl.duoc.veterinaria.servicio.Servicio;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
@@ -13,7 +13,9 @@ public final class CitaDtos {
     private CitaDtos() {
     }
 
-    // Lo que envía el dueño al agendar. El dueño sale del token y la mascota se valida por id
+    // Lo que envía el dueño al agendar. El dueño sale del token y la mascota se valida por id.
+    // La fecha NO se valida aquí con @FutureOrPresent: esa anotación usa la zona horaria del servidor
+    // (UTC en la EC2) y rechazaría "hoy" por la tarde. CitaService la valida con la hora de Chile
     public record CitaRequest(
             @NotNull(message = "Debes indicar el servicio")
             Long servicioId,
@@ -22,7 +24,6 @@ public final class CitaDtos {
             Long mascotaId,
 
             @NotNull(message = "Debes indicar la fecha")
-            @FutureOrPresent(message = "La fecha no puede estar en el pasado")
             LocalDate fecha,
 
             @NotBlank(message = "Debes indicar la hora")
@@ -37,7 +38,6 @@ public final class CitaDtos {
 
     public record ReagendarCitaRequest(
             @NotNull(message = "Debes indicar la nueva fecha")
-            @FutureOrPresent(message = "La fecha no puede estar en el pasado")
             LocalDate fecha,
 
             @NotBlank(message = "Debes indicar la nueva hora")
@@ -52,6 +52,7 @@ public final class CitaDtos {
             List<String> disponibles) {
     }
 
+    // precio = lo que paga el cliente (con el descuento aplicado, igual que precioFinal() del frontend)
     public record ComprobanteCitaResponse(
             Long id,
             String codigo,
@@ -63,6 +64,7 @@ public final class CitaDtos {
             String especie,
             String servicio,
             Integer precio,
+            Integer descuento,
             LocalDate fecha,
             String hora,
             EstadoCita estado) {
@@ -72,6 +74,7 @@ public final class CitaDtos {
             String dueno = apellidos == null || apellidos.isBlank()
                     ? c.getUsuario().getNombre()
                     : c.getUsuario().getNombre() + " " + apellidos;
+            Servicio s = c.getServicio();
             return new ComprobanteCitaResponse(
                     c.getId(),
                     c.getCodigo(),
@@ -81,11 +84,20 @@ public final class CitaDtos {
                     c.getMascota().getId(),
                     c.getMascota().getNombre(),
                     c.getMascota().getEspecie(),
-                    c.getServicio().getTitulo(),
-                    c.getServicio().getPrecio(),
+                    s.getTitulo(),
+                    precioFinal(s),
+                    s.getDescuento(),
                     c.getFecha(),
                     c.getHora().toString(),
                     c.getEstado());
+        }
+
+        private static Integer precioFinal(Servicio s) {
+            Integer descuento = s.getDescuento();
+            if (descuento == null || descuento <= 0) {
+                return s.getPrecio();
+            }
+            return (int) Math.round(s.getPrecio() * (100 - descuento) / 100.0);
         }
     }
 

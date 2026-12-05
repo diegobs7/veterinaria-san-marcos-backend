@@ -1,5 +1,6 @@
 package cl.duoc.veterinaria.cita;
 
+import cl.duoc.veterinaria.common.ZonaHoraria;
 import cl.duoc.veterinaria.mascota.Mascota;
 import cl.duoc.veterinaria.servicio.Servicio;
 import cl.duoc.veterinaria.usuario.Usuario;
@@ -43,7 +44,8 @@ public class Cita {
 
     @PrePersist
     void alCrear() {
-        this.creadaEn = LocalDateTime.now();
+        // Hora de Chile: es la "fecha de emisión" que ve el dueño en el comprobante
+        this.creadaEn = LocalDateTime.now(ZonaHoraria.CHILE);
     }
 
     protected Cita() {
