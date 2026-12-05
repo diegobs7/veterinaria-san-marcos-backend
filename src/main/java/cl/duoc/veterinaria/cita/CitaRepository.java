@@ -9,15 +9,18 @@ import org.springframework.data.repository.query.Param;
 
 public interface CitaRepository extends JpaRepository<Cita, Long> {
 
-    // Citas de un dueño, de la más próxima a la más lejana
+    // Citas de un dueño o de un usuarioId consultado por admin, de la más próxima a la más lejana
     List<Cita> findByUsuarioIdOrderByFechaAscHoraAsc(Long usuarioId);
+
+    // Citas confirmadas en una fecha para calcular bloques ocupados
+    List<Cita> findByFechaAndEstadoOrderByHoraAsc(LocalDate fecha, EstadoCita estado);
 
     // Regla 409: ¿hay OTRA cita con ese estado en la misma fecha y hora?
     boolean existsByFechaAndHoraAndEstadoAndIdNot(LocalDate fecha, LocalTime hora, EstadoCita estado, Long id);
 
-    // La misma mascota del mismo dueño ya tiene una cita activa a esa hora
-    boolean existsByUsuarioIdAndMascotaIgnoreCaseAndFechaAndHoraAndEstadoNot(
-            Long usuarioId, String mascota, LocalDate fecha, LocalTime hora, EstadoCita estado);
+    // La misma mascota ya tiene una cita activa a esa hora
+    boolean existsByMascotaIdAndFechaAndHoraAndEstadoNot(
+            Long mascotaId, LocalDate fecha, LocalTime hora, EstadoCita estado);
 
     // Para no borrar un servicio que tiene citas
     boolean existsByServicioId(Long servicioId);

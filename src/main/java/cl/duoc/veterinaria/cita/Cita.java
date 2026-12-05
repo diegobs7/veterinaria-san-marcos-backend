@@ -1,5 +1,7 @@
 package cl.duoc.veterinaria.cita;
 
+import cl.duoc.veterinaria.common.ZonaHoraria;
+import cl.duoc.veterinaria.mascota.Mascota;
 import cl.duoc.veterinaria.servicio.Servicio;
 import cl.duoc.veterinaria.usuario.Usuario;
 import jakarta.persistence.*;
@@ -23,11 +25,9 @@ public class Cita {
     @JoinColumn(name = "servicio_id")
     private Servicio servicio;
 
-    @Column(nullable = false, length = 60)
-    private String mascota;
-
-    @Column(nullable = false, length = 30)
-    private String especie;
+    @ManyToOne(optional = false)
+    @JoinColumn(name = "mascota_id")
+    private Mascota mascota;
 
     @Column(nullable = false)
     private LocalDate fecha;
@@ -44,19 +44,25 @@ public class Cita {
 
     @PrePersist
     void alCrear() {
-        this.creadaEn = LocalDateTime.now();
+        // Hora de Chile: es la "fecha de emisión" que ve el dueño en el comprobante
+        this.creadaEn = LocalDateTime.now(ZonaHoraria.CHILE);
     }
 
     protected Cita() {
     }
 
-    public Cita(Usuario usuario, Servicio servicio, String mascota, String especie, LocalDate fecha, LocalTime hora) {
+    public Cita(Usuario usuario, Servicio servicio, Mascota mascota, LocalDate fecha, LocalTime hora) {
         this.usuario = usuario;
         this.servicio = servicio;
         this.mascota = mascota;
-        this.especie = especie;
         this.fecha = fecha;
         this.hora = hora;
+    }
+
+    public void reagendar(LocalDate nuevaFecha, LocalTime nuevaHora) {
+        this.fecha = nuevaFecha;
+        this.hora = nuevaHora;
+        this.estado = EstadoCita.PENDIENTE;
     }
 
     public String getCodigo() {
@@ -66,8 +72,7 @@ public class Cita {
     public Long getId() { return id; }
     public Usuario getUsuario() { return usuario; }
     public Servicio getServicio() { return servicio; }
-    public String getMascota() { return mascota; }
-    public String getEspecie() { return especie; }
+    public Mascota getMascota() { return mascota; }
     public LocalDate getFecha() { return fecha; }
     public LocalTime getHora() { return hora; }
     public EstadoCita getEstado() { return estado; }
