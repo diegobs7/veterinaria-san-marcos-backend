@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import cl.duoc.veterinaria.cita.CitaDtos.CitaRequest;
@@ -22,6 +23,7 @@ import cl.duoc.veterinaria.usuario.Usuario;
 import cl.duoc.veterinaria.usuario.UsuarioRepository;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -29,6 +31,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -44,12 +47,14 @@ class CitaServiceTest {
     @Mock
     private MascotaRepository mascotas;
 
+    // Mockito pasa null como lista de bloques y el servicio usa los bloques por defecto (09:00 a 17:30)
     @InjectMocks
     private CitaService servicio;
 
     private static final UsuarioPrincipal DUENO = new UsuarioPrincipal(5L, "ana@duocuc.cl", "DUENO", Aplicacion.VETERINARIA);
     private static final UsuarioPrincipal OTRO_DUENO = new UsuarioPrincipal(9L, "otro@duocuc.cl", "DUENO", Aplicacion.VETERINARIA);
     private static final UsuarioPrincipal RECEPCIONISTA = new UsuarioPrincipal(2L, "recepcion@duocuc.cl", "RECEPCIONISTA", Aplicacion.VETERINARIA);
+    private static final UsuarioPrincipal ADMIN = new UsuarioPrincipal(1L, "admin@duocuc.cl", "ADMINISTRADOR", Aplicacion.VETERINARIA);
 
     private static final LocalDate FECHA = LocalDate.now().plusDays(3);
     private static final LocalTime HORA = LocalTime.of(10, 0);
@@ -81,6 +86,8 @@ class CitaServiceTest {
         cita = new Cita(ana, consulta, firulais, FECHA, HORA);
         ReflectionTestUtils.setField(cita, "id", 7L);
     }
+
+    // ---------- Cambio de estado ----------
 
     @Test
     void confirmarEnUnHorarioOcupadoResponde409() {
@@ -146,6 +153,55 @@ class CitaServiceTest {
     }
 
     @Test
+    void unaCitaCompletadaNoSePuedeCancelarNiSiquieraElDueno() {
+        cita.setEstado(EstadoCita.COMPLETADA);
+        when(citas.findById(7L)).thenReturn(Optional.of(cita));
+
+        assertThatThrownBy(() -> servicio.cambiarEstado(7L, EstadoCita.CANCELADA, DUENO))
+                .isInstanceOf(ApiException.class)
+                .hasMessage("Una cita completada no se puede modificar")
+                .extracting("status").isEqualTo(HttpStatus.CONFLICT);
+        assertThat(cita.getEstado()).isEqualTo(EstadoCita.COMPLETADA);
+    }
+
+    @Test
+    void unaCitaPendienteNoPuedePasarDirectoACompletada() {
+        when(citas.findById(7L)).thenReturn(Optional.of(cita));
+
+        assertThatThrownBy(() -> servicio.cambiarEstado(7L, EstadoCita.COMPLETADA, RECEPCIONISTA))
+                .isInstanceOf(ApiException.class)
+                .extracting("status").isEqualTo(HttpStatus.CONFLICT);
+        assertThat(cita.getEstado()).isEqualTo(EstadoCita.PENDIENTE);
+    }
+
+    @Test
+    void unaCitaConfirmadaSePuedeMarcarComoCompletada() {
+        cita.setEstado(EstadoCita.CONFIRMADA);
+        when(citas.findById(7L)).thenReturn(Optional.of(cita));
+
+        var respuesta = servicio.cambiarEstado(7L, EstadoCita.COMPLETADA, RECEPCIONISTA);
+
+        assertThat(respuesta.estado()).isEqualTo(EstadoCita.COMPLETADA);
+    }
+
+    // ---------- Agendar ----------
+
+    @Test
+    void agendarCreaLaCitaPendienteConLaMascotaDelDueno() {
+        when(servicios.findById(1L)).thenReturn(Optional.of(consulta));
+        when(usuarios.findById(5L)).thenReturn(Optional.of(ana));
+        when(mascotas.findById(11L)).thenReturn(Optional.of(firulais));
+        when(citas.save(any(Cita.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        var respuesta = servicio.crear(new CitaRequest(1L, 11L, FECHA, "10:00"), DUENO);
+
+        assertThat(respuesta.estado()).isEqualTo(EstadoCita.PENDIENTE);
+        assertThat(respuesta.mascotaId()).isEqualTo(11L);
+        assertThat(respuesta.usuarioId()).isEqualTo(5L);
+        assertThat(respuesta.hora()).isEqualTo("10:00");
+    }
+
+    @Test
     void laMismaMascotaNoPuedeTenerDosCitasALaMismaHora() {
         when(servicios.findById(1L)).thenReturn(Optional.of(consulta));
         when(usuarios.findById(5L)).thenReturn(Optional.of(ana));
@@ -191,6 +247,30 @@ class CitaServiceTest {
     }
 
     @Test
+    void agendarFueraDeLosBloquesDeAtencionResponde400() {
+        CitaRequest pedido = new CitaRequest(1L, 11L, FECHA, "08:00");
+
+        assertThatThrownBy(() -> servicio.crear(pedido, DUENO))
+                .isInstanceOf(ApiException.class)
+                .extracting("status").isEqualTo(HttpStatus.BAD_REQUEST);
+        verifyNoInteractions(servicios, usuarios, mascotas);
+        verify(citas, never()).save(any());
+    }
+
+    @Test
+    void agendarEnUnaFechaPasadaResponde400() {
+        CitaRequest pedido = new CitaRequest(1L, 11L, LocalDate.now().minusDays(1), "10:00");
+
+        assertThatThrownBy(() -> servicio.crear(pedido, DUENO))
+                .isInstanceOf(ApiException.class)
+                .hasMessage("La fecha y la hora elegidas ya pasaron")
+                .extracting("status").isEqualTo(HttpStatus.BAD_REQUEST);
+        verify(citas, never()).save(any());
+    }
+
+    // ---------- Reagendar ----------
+
+    @Test
     void reagendarEnHorarioOcupadoResponde409() {
         LocalDate nuevaFecha = FECHA.plusDays(1);
         LocalTime nuevaHora = LocalTime.of(11, 0);
@@ -208,6 +288,56 @@ class CitaServiceTest {
     }
 
     @Test
+    void reagendarCambiaFechaYHoraYVuelveAPendiente() {
+        cita.setEstado(EstadoCita.CONFIRMADA);
+        LocalDate nuevaFecha = FECHA.plusDays(2);
+        when(citas.findById(7L)).thenReturn(Optional.of(cita));
+
+        var respuesta = servicio.reagendar(7L, new ReagendarCitaRequest(nuevaFecha, "11:30"), RECEPCIONISTA);
+
+        assertThat(respuesta.fecha()).isEqualTo(nuevaFecha);
+        assertThat(respuesta.hora()).isEqualTo("11:30");
+        assertThat(respuesta.estado()).isEqualTo(EstadoCita.PENDIENTE);
+    }
+
+    @Test
+    void unDuenoNoPuedeReagendar() {
+        when(citas.findById(7L)).thenReturn(Optional.of(cita));
+
+        ReagendarCitaRequest pedido = new ReagendarCitaRequest(FECHA.plusDays(1), "11:00");
+
+        assertThatThrownBy(() -> servicio.reagendar(7L, pedido, DUENO))
+                .isInstanceOf(ApiException.class)
+                .extracting("status").isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(cita.getHora()).isEqualTo(HORA);
+    }
+
+    @Test
+    void reagendarFueraDeLosBloquesResponde400() {
+        when(citas.findById(7L)).thenReturn(Optional.of(cita));
+
+        ReagendarCitaRequest pedido = new ReagendarCitaRequest(FECHA.plusDays(1), "08:15");
+
+        assertThatThrownBy(() -> servicio.reagendar(7L, pedido, RECEPCIONISTA))
+                .isInstanceOf(ApiException.class)
+                .extracting("status").isEqualTo(HttpStatus.BAD_REQUEST);
+    }
+
+    @Test
+    void reagendarUnaCitaCompletadaResponde409() {
+        cita.setEstado(EstadoCita.COMPLETADA);
+        when(citas.findById(7L)).thenReturn(Optional.of(cita));
+
+        ReagendarCitaRequest pedido = new ReagendarCitaRequest(FECHA.plusDays(1), "11:00");
+
+        assertThatThrownBy(() -> servicio.reagendar(7L, pedido, RECEPCIONISTA))
+                .isInstanceOf(ApiException.class)
+                .extracting("status").isEqualTo(HttpStatus.CONFLICT);
+    }
+
+    // ---------- Comprobante ----------
+
+    @Test
     void verComprobanteDeOtroDuenoResponde403() {
         when(citas.findById(7L)).thenReturn(Optional.of(cita));
 
@@ -217,9 +347,79 @@ class CitaServiceTest {
     }
 
     @Test
+    void elComprobanteIncluyeElPrecioConDescuento() {
+        consulta.setDescuento(10);
+        when(citas.findById(7L)).thenReturn(Optional.of(cita));
+
+        var comprobante = servicio.comprobante(7L, DUENO);
+
+        assertThat(comprobante.codigo()).isEqualTo("SOL-0007");
+        assertThat(comprobante.dueno()).isEqualTo("Ana");
+        assertThat(comprobante.mascota()).isEqualTo("Firulais");
+        assertThat(comprobante.servicio()).isEqualTo("Consulta general");
+        assertThat(comprobante.precio()).isEqualTo(13500);
+        assertThat(comprobante.descuento()).isEqualTo(10);
+        assertThat(comprobante.estado()).isEqualTo(EstadoCita.PENDIENTE);
+    }
+
+    @Test
+    void elComprobanteSinOfertaMuestraElPrecioNormal() {
+        when(citas.findById(7L)).thenReturn(Optional.of(cita));
+
+        var comprobante = servicio.comprobante(7L, RECEPCIONISTA);
+
+        assertThat(comprobante.precio()).isEqualTo(15000);
+        assertThat(comprobante.descuento()).isNull();
+    }
+
+    // ---------- Disponibilidad ----------
+
+    @Test
+    void laDisponibilidadMarcaOcupadosLosBloquesConCitaConfirmada() {
+        cita.setEstado(EstadoCita.CONFIRMADA);
+        when(citas.findByFechaAndEstadoOrderByHoraAsc(FECHA, EstadoCita.CONFIRMADA)).thenReturn(List.of(cita));
+
+        var disp = servicio.disponibilidad(FECHA);
+
+        assertThat(disp.bloques()).hasSize(15);
+        assertThat(disp.ocupados()).containsExactly("10:00");
+        assertThat(disp.disponibles()).hasSize(14).doesNotContain("10:00");
+    }
+
+    @Test
+    void unaFechaPasadaNoTieneBloquesDisponibles() {
+        var disp = servicio.disponibilidad(LocalDate.now().minusDays(1));
+
+        assertThat(disp.disponibles()).isEmpty();
+        verifyNoInteractions(citas);
+    }
+
+    // ---------- Listado ----------
+
+    @Test
     void filtrarPorUsuarioIdSinRolAdminResponde403() {
         assertThatThrownBy(() -> servicio.listar(RECEPCIONISTA, 5L))
                 .isInstanceOf(ApiException.class)
                 .extracting("status").isEqualTo(HttpStatus.FORBIDDEN);
+    }
+
+    @Test
+    void elAdministradorPuedeFiltrarPorUsuarioId() {
+        when(citas.findByUsuarioIdOrderByFechaAscHoraAsc(5L)).thenReturn(List.of(cita));
+
+        var lista = servicio.listar(ADMIN, 5L);
+
+        assertThat(lista).hasSize(1);
+        assertThat(lista.get(0).usuarioId()).isEqualTo(5L);
+    }
+
+    @Test
+    void elDuenoListaSoloSusCitas() {
+        when(citas.findByUsuarioIdOrderByFechaAscHoraAsc(5L)).thenReturn(List.of(cita));
+
+        var lista = servicio.listar(DUENO);
+
+        assertThat(lista).hasSize(1);
+        verify(citas, never()).findAll(any(Sort.class));
     }
 }
