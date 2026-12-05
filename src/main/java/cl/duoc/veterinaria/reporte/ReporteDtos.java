@@ -1,8 +1,8 @@
 package cl.duoc.veterinaria.reporte;
 
-
 import cl.duoc.veterinaria.cita.ConteoPorServicio;
 import cl.duoc.veterinaria.cita.EstadoCita;
+import cl.duoc.veterinaria.mascota.ConteoPorEspecie;
 import java.time.LocalDate;
 import java.util.List;
 
@@ -21,6 +21,13 @@ public final class ReporteDtos {
         }
     }
 
+    public record ConteoEspecie(String especie, long total) {
+
+        public static ConteoEspecie de(ConteoPorEspecie c) {
+            return new ConteoEspecie(c.getEspecie(), c.getTotal());
+        }
+    }
+
     // Reporte de atenciones del período: total de citas y su desglose por estado y por servicio
     public record AtencionesResponse(
             LocalDate desde,
@@ -28,5 +35,13 @@ public final class ReporteDtos {
             long total,
             List<ConteoEstado> porEstado,
             List<ConteoServicio> porServicio) {
+    }
+
+    // Pacientes nuevos del período: mascotas registradas y su desglose por especie
+    public record PacientesNuevosResponse(
+            LocalDate desde,
+            LocalDate hasta,
+            long total,
+            List<ConteoEspecie> porEspecie) {
     }
 }
