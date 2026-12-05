@@ -2,7 +2,6 @@ package cl.duoc.veterinaria.reporte;
 
 import cl.duoc.veterinaria.cita.CitaRepository;
 import cl.duoc.veterinaria.cita.EstadoCita;
-import cl.duoc.veterinaria.common.ApiException;
 import cl.duoc.veterinaria.reporte.ReporteDtos.AtencionesResponse;
 import cl.duoc.veterinaria.reporte.ReporteDtos.ConteoEstado;
 import cl.duoc.veterinaria.reporte.ReporteDtos.ConteoServicio;
@@ -11,7 +10,6 @@ import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,9 +25,7 @@ public class ReporteService {
     // Citas del período (según la fecha de la cita) por estado y por servicio
     @Transactional(readOnly = true)
     public AtencionesResponse atenciones(LocalDate desde, LocalDate hasta) {
-        if (desde.isAfter(hasta)) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "La fecha 'desde' no puede ser posterior a 'hasta'");
-        }
+        PeriodoReporte.validar(desde, hasta);
 
         // La consulta solo trae los estados que tienen citas; los demás se completan con 0
         Map<EstadoCita, Long> conteo = new EnumMap<>(EstadoCita.class);
