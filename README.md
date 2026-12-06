@@ -6,7 +6,7 @@ Frontend: https://github.com/diegobs7/veterinaria-san-marcos-react
 App Android que comparte este backend: https://github.com/diegobs7/PocketTrackKaiju
 
 ## Decisiones técnicas
-Spring Boot (Java 21) · MySQL 8.4 en Docker · Spring Security + JWT (HS256) · Swagger (springdoc) · ejecución en EC2
+Spring Boot (Java 21) · MySQL 8.4 en Docker · Flyway (migraciones) · Spring Security + JWT (HS256) · Swagger (springdoc) · ejecución en EC2
 
 - Contraseñas guardadas con hash BCrypt, nunca en texto plano. Mínimo 8 caracteres, igual que en la página.
 - El rol se asigna en el servidor al registrar (rol inicial de la aplicación); el cliente no puede elegirlo.
@@ -18,6 +18,8 @@ Spring Boot (Java 21) · MySQL 8.4 en Docker · Spring Security + JWT (HS256) ·
 - Catálogo: consultar categorías y servicios es público (`GET`); crear, modificar y eliminar es solo para el administrador de la **veterinaria** (`Permisos.ADMIN_VETERINARIA`). Un administrador de Kaiju recibe 403.
 - Las reglas de negocio se validan en el servidor y responden 409 con un mensaje claro, antes de que la base de datos rechace la operación. Si la base rechaza algo que no se previó, la API responde 409 con el mensaje genérico "El registro ya existe o viola una restricción" y la causa real queda en el log.
 - Las citas guardan una mascota real (`mascota_id`), no un texto: el dueño sale del token y solo puede agendar con sus mascotas.
+- El esquema de la base lo crea y versiona Flyway (`src/main/resources/db/migration`); Hibernate solo lo valida (`ddl-auto=validate`). Ver "Base de datos y migraciones".
+- El historial clínico (consultas y vacunas) lo registra solo el personal; el dueño solo lo lee, y únicamente el de sus mascotas (otro dueño recibe 403).
 - Para saber si una fecha y hora ya pasaron se usa la hora de Chile (`ZonaHoraria`), no la del servidor.
 - Los reportes son solo para el administrador de la veterinaria: las atenciones se cuentan según la fecha de la cita y los pacientes nuevos según la fecha en que se registró la mascota. El día `hasta` se incluye completo.
 
@@ -46,6 +48,10 @@ erDiagram
     USUARIOS ||--o{ CITAS : "agenda"
     SERVICIOS ||--o{ CITAS : "se solicita en"
     MASCOTAS ||--o{ CITAS : "se atiende en"
+    MASCOTAS ||--o{ CONSULTAS : "tiene"
+    MASCOTAS ||--o{ VACUNAS : "recibe"
+    USUARIOS ||--o{ CONSULTAS : "registra (personal)"
+    USUARIOS ||--o{ VACUNAS : "registra (personal)"
 
     ROLES {
         bigint id PK
@@ -110,6 +116,28 @@ erDiagram
         date fecha
         time hora
         varchar estado "PENDIENTE, CONFIRMADA, CANCELADA o COMPLETADA"
+        datetime creada_en
+    }
+    CONSULTAS {
+        bigint id PK
+        bigint mascota_id FK
+        bigint registrada_por_id FK "personal que la registró"
+        date fecha
+        varchar motivo
+        varchar diagnostico
+        varchar tratamiento
+        varchar medicamentos
+        date proximo_control
+        datetime creada_en
+    }
+    VACUNAS {
+        bigint id PK
+        bigint mascota_id FK
+        bigint registrada_por_id FK "personal que la registró"
+        varchar nombre
+        date fecha_aplicacion
+        date fecha_vencimiento
+        varchar observacion
         datetime creada_en
     }
 ```
@@ -187,6 +215,10 @@ sequenceDiagram
 | Citas: disponibilidad por fecha, reagendar y comprobante | Listo | Sí | Sí | Sí |
 | Mascotas: registrar, listar, ver, modificar y eliminar (con Swagger) | Listo | Sí | Sí | Sí |
 | Mascotas conectadas al frontend React | Listo | Sí | Sí | Sí |
+| Historial clínico: consultas y vacunas por mascota (con Swagger) | Listo | Sí | Sí | Sí |
+| Aviso de vacunas por vencer (`GET /mascotas/vacunas-por-vencer?dias=30`) | Listo | Sí | Sí | Sí |
+| Historial clínico y aviso de vacunas conectados al frontend React | Listo | Sí | Sí | Pendiente |
+| Esquema versionado con Flyway (V1) y `ddl-auto=validate` | Listo | Sí | Sí | Sí |
 | Reportes del administrador: atenciones y pacientes nuevos por período | Listo | Sí | Sí | Sí |
 | Reportes conectados al frontend React | Listo | Sí | Sí | Sí |
 | Backend como servicio de la EC2, con IP elástica | Listo | Sí | Sí | Sí |
@@ -223,12 +255,19 @@ sequenceDiagram
 | POST | `/api/v1/mascotas` | Solo dueño |
 | PUT | `/api/v1/mascotas/{id}` | Solo su dueño |
 | DELETE | `/api/v1/mascotas/{id}` | Solo su dueño |
+| GET | `/api/v1/mascotas/{id}/consultas` | Dueño de la mascota, Recepcionista o Administrador |
+| POST | `/api/v1/mascotas/{id}/consultas` | Solo Recepcionista o Administrador de VETERINARIA |
+| DELETE | `/api/v1/mascotas/{id}/consultas/{consultaId}` | Solo Recepcionista o Administrador de VETERINARIA |
+| GET | `/api/v1/mascotas/{id}/vacunas` | Dueño de la mascota, Recepcionista o Administrador |
+| POST | `/api/v1/mascotas/{id}/vacunas` | Solo Recepcionista o Administrador de VETERINARIA |
+| DELETE | `/api/v1/mascotas/{id}/vacunas/{vacunaId}` | Solo Recepcionista o Administrador de VETERINARIA |
+| GET | `/api/v1/mascotas/vacunas-por-vencer?dias=30` | Dueño (solo las suyas), Recepcionista y Administrador (todas) |
 | GET | `/api/v1/reportes/atenciones?desde=&hasta=` | Solo ADMINISTRADOR de VETERINARIA |
 | GET | `/api/v1/reportes/pacientes-nuevos?desde=&hasta=` | Solo ADMINISTRADOR de VETERINARIA |
 
 Las rutas de citas están en la sección **Citas**.
 
-Documentación interactiva (Swagger UI): `http://<IP-EC2>:8080/swagger-ui.html`. Usar **Authorize** y pegar solo el token (`accessToken` de la respuesta del login). Las rutas con candado son las que piden token; cada una documenta sus respuestas (200/201/204, 400, 401, 403, 404 y 409).
+Documentación interactiva (Swagger UI): `http://54.236.143.16:8080/swagger-ui.html`. Usar **Authorize** y pegar solo el token (`accessToken` de la respuesta del login). Las rutas con candado son las que piden token; cada una documenta sus respuestas (200/201/204, 400, 401, 403, 404 y 409).
 
 ## Catálogo: categorías y servicios
 Código en los paquetes `categoria` y `servicio`. Cada servicio pertenece a una categoría (`categoria_id`).
@@ -286,6 +325,47 @@ Código en el paquete `mascota`. Cada mascota pertenece a un dueño (`usuario_id
 | Fecha de nacimiento | Opcional, anterior a hoy |
 | Fecha de registro | La guarda el servidor (`creada_en`); la usa el reporte de pacientes nuevos |
 
+## Historial clínico: consultas y vacunas
+
+Código en el paquete `clinica`. Cada consulta y cada vacuna pertenece a una mascota y guarda quién del personal la registró.
+
+| Dato | Regla |
+|---|---|
+| Quién registra y elimina | Solo Recepcionista o Administrador de la veterinaria (`Permisos.PERSONAL_VETERINARIA`). Un dueño recibe **403** |
+| Quién ve | El dueño solo el historial de sus mascotas (otro dueño recibe **403**); el personal, el de todas. Mascota inexistente: **404** |
+| Consulta | `fecha` (no futura) y `motivo` obligatorios; `diagnostico`, `tratamiento`, `medicamentos` y `proximoControl` opcionales. El próximo control debe ser posterior a la fecha de la consulta |
+| Vacuna | `nombre`, `fechaAplicacion` (no futura) y `fechaVencimiento` obligatorios, con el vencimiento posterior a la aplicación; `observacion` opcional |
+| Orden | Del registro más reciente al más antiguo |
+| Fechas inválidas | **400** con el mensaje de la regla que falla |
+
+### Aviso de vacunas por vencer
+
+`GET /api/v1/mascotas/vacunas-por-vencer?dias=30`
+
+- Entrega las vacunas cuyo vencimiento cae entre hoy y hoy + `dias` (por defecto 30; admite de 1 a 365, fuera de ese rango responde **400**). La fecha de hoy es la de Chile.
+- Se omiten las vacunas que ya tienen una dosis posterior de la misma vacuna para la misma mascota, porque ya fueron renovadas.
+- El dueño recibe solo las de sus mascotas; el personal recibe las de todas, con el nombre de la mascota y del dueño.
+- Cada elemento trae `diasRestantes` (0 si vence hoy), ordenados del vencimiento más próximo al más lejano.
+
+Ejemplo de respuesta:
+
+```json
+[
+  {
+    "id": 9,
+    "mascotaId": 7,
+    "mascotaNombre": "Rocky",
+    "duenoId": 3,
+    "duenoNombre": "Ana",
+    "nombre": "Antirrábica",
+    "fechaVencimiento": "2026-12-20",
+    "diasRestantes": 14
+  }
+]
+```
+
+La ruta `/vacunas-por-vencer` es literal, así que tiene prioridad sobre `GET /api/v1/mascotas/{id}`.
+
 ## Reportes (administrador)
 
 Código en el paquete `reporte`. Solo el administrador de la veterinaria; las fechas van como `AAAA-MM-DD` y las dos son obligatorias.
@@ -302,11 +382,13 @@ Reglas:
 - Los estados sin citas aparecen con total 0 en `porEstado`.
 
 ## Pruebas unitarias automáticas
-Están en `src/test/java` y usan JUnit 5 y Mockito (los repositorios se simulan, así que no necesitan MySQL encendido). Hay 53 pruebas unitarias, y el nombre de cada método describe la regla que comprueba.
+Están en `src/test/java` y usan JUnit 5 y Mockito (los repositorios se simulan, así que no necesitan MySQL encendido). Hay 69 pruebas unitarias, y el nombre de cada método describe la regla que comprueba.
 
 | Clase | Pruebas | Qué comprueba |
 |---|---|---|
 | `CitaServiceTest` | 28 | Agendar con la mascota del dueño (404, 403 y 400 por bloque o fecha inválida), la misma mascota no repite horario, estados válidos y cita cancelada o completada, confirmar en horario ocupado (409), reagendar, comprobante con y sin descuento, disponibilidad por fecha, permisos del dueño y filtro por usuario |
+| `ConsultaServiceTest` | 8 | Registrar una consulta limpiando los campos, fecha futura y próximo control anterior (400), mascota inexistente (404), el dueño ve el historial de su mascota y no el de otro (403), eliminar solo una consulta de esa mascota |
+| `VacunaServiceTest` | 8 | Registrar una vacuna, vencimiento no posterior y aplicación futura (400), otro dueño no ve las vacunas (403), eliminar solo una vacuna de esa mascota, aviso de vencimientos para el personal (todas) y para el dueño (solo las suyas), `dias` fuera de rango (400) |
 | `MascotaServiceTest` | 10 | Registrar con el dueño del token, nombre repetido al crear y al modificar (409), mascota inexistente (404), el dueño no ve ni elimina la mascota de otro (403), listado del dueño y del personal, modificar y eliminar |
 | `ReporteServiceTest` | 4 | Atenciones: estados sin citas en cero, período sin citas, un solo día y `desde` posterior a `hasta` (400, sin consultar la base) |
 | `ReportePacientesServiceTest` | 4 | Pacientes nuevos: total y desglose por especie, período sin mascotas, el día `hasta` completo y `desde` posterior a `hasta` (400) |
@@ -321,6 +403,30 @@ Para ejecutarlas:
 ./mvnw test -Dtest='*ServiceTest'
 ```
 
+## Base de datos y migraciones (Flyway)
+
+El esquema ya no lo crea Hibernate: lo versiona Flyway con archivos SQL en `src/main/resources/db/migration`. Al arrancar, Flyway aplica las migraciones que falten y después Hibernate solo comprueba que las entidades coincidan con las tablas (`spring.jpa.hibernate.ddl-auto=validate`).
+
+| Situación | Qué pasa al arrancar |
+|---|---|
+| Base vacía | Flyway aplica `V1__esquema_inicial.sql` y crea las 9 tablas. Después se cargan el administrador y el catálogo (ver "Carga inicial") |
+| Base que ya existía, creada antes con `ddl-auto=update` | Flyway la toma como la versión 1 (`baseline-on-migrate`) y no cambia nada |
+| Una entidad cambió y no hay migración | El arranque falla con un error de `Schema-validation` que indica la tabla o la columna |
+
+Para cambiar el esquema (agregar una columna o una tabla):
+1. Cambiar la entidad en Java.
+2. Crear un archivo nuevo `V2__descripcion_del_cambio.sql` (`V3`, `V4`, etc. después) con el `ALTER TABLE` o el `CREATE TABLE`. Un archivo ya aplicado no se edita.
+3. Arrancar: Flyway lo aplica y registra en `flyway_schema_history`.
+
+`V1__esquema_inicial.sql` se generó desde una base limpia creada por Hibernate con `scripts/generar-esquema-v1.sh`. Las tablas actuales son `usuarios`, `roles`, `categorias`, `servicios`, `servicio_incluye`, `mascotas`, `citas`, `consultas` y `vacunas`.
+
+Para ver qué migraciones tiene aplicadas una base:
+
+```bash
+docker exec -e MYSQL_PWD="$DB_ROOT_PASSWORD" vet-mysql mysql -uroot veterinaria \
+  -e "SELECT version, description, success FROM flyway_schema_history;"
+```
+
 ## Variables del `.env`
 El archivo `.env` no se sube a GitHub. Se crea a partir de `.env.example`.
 
@@ -331,7 +437,7 @@ El archivo `.env` no se sube a GitHub. Se crea a partir de `.env.example`.
 | `JWT_SECRET` | Clave para firmar los tokens. Generarla con `openssl rand -base64 48` |
 | `JWT_EXPIRATION_MINUTES` | Duración del token (por defecto 60) |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Administrador que se crea al arrancar en cada aplicación |
-| `CORS_ORIGENES` | Dirección de la página de React, por ejemplo `http://<IP-EC2>:5173`. Varias se separan con coma |
+| `CORS_ORIGENES` | Dirección de la página de React, por ejemplo `http://54.236.143.16:5173`. Varias se separan con coma |
 | `AGENDA_BLOQUES` | Opcional. Horas en que se puede agendar, separadas por coma. Por defecto de 09:00 a 12:00 y de 14:00 a 17:30, cada media hora |
 
 ## Cómo ejecutar
@@ -411,6 +517,12 @@ Base de datos de una versión anterior. `ddl-auto=update` agrega columnas pero n
   ```bash
   docker exec -e MYSQL_PWD="$DB_PASSWORD" vet-mysql mysqldump --no-tablespaces -u "$DB_USER" veterinaria citas > ~/respaldo_citas.sql
   ```
+  Luego se borran esas citas y se crea la llave foránea que `ddl-auto=update` no pudo crear por los 0 (con la base antigua, `root` es quien puede hacerlo):
+  ```bash
+  docker exec -e MYSQL_PWD="$DB_ROOT_PASSWORD" vet-mysql mysql -uroot veterinaria \
+    -e "DELETE FROM citas WHERE mascota_id = 0; ALTER TABLE citas ADD CONSTRAINT fk_citas_mascota FOREIGN KEY (mascota_id) REFERENCES mascotas(id);"
+  ```
+- Con Flyway, una base antigua se baselinea como la versión 1 pero **no se corrige sola**: estos arreglos de las columnas sobrantes y de la llave foránea siguen siendo manuales. Una base nueva, creada desde `V1`, no los necesita.
 
 ## Pruebas realizadas (16-nov-2026)
 
@@ -540,3 +652,4 @@ La edición usa `GET` antes del `PUT` porque el `PUT` reemplaza el perfil comple
 **Importante:** el backend debe estar encendido mientras se prueba la app. La instancia de AWS usa una IP elástica (`100.60.237.85`), por lo que la dirección no cambia al reiniciarla.
 
 Link Drive: https://drive.google.com/drive/folders/1V6GZy7kpqRMFlPZa9oV5EDltnO8Kaddy?usp=sharing
+
