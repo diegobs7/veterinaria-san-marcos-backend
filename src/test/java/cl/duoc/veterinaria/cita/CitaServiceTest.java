@@ -13,6 +13,7 @@ import static org.mockito.Mockito.when;
 import cl.duoc.veterinaria.cita.CitaDtos.CitaRequest;
 import cl.duoc.veterinaria.cita.CitaDtos.ReagendarCitaRequest;
 import cl.duoc.veterinaria.common.ApiException;
+import cl.duoc.veterinaria.common.ZonaHoraria;
 import cl.duoc.veterinaria.mascota.Mascota;
 import cl.duoc.veterinaria.mascota.MascotaRepository;
 import cl.duoc.veterinaria.security.UsuarioPrincipal;
@@ -259,7 +260,7 @@ class CitaServiceTest {
 
     @Test
     void agendarEnUnaFechaPasadaResponde400() {
-        CitaRequest pedido = new CitaRequest(1L, 11L, LocalDate.now().minusDays(1), "10:00");
+        CitaRequest pedido = new CitaRequest(1L, 11L, LocalDate.now(ZonaHoraria.CHILE).minusDays(1), "10:00");
 
         assertThatThrownBy(() -> servicio.crear(pedido, DUENO))
                 .isInstanceOf(ApiException.class)
@@ -388,7 +389,7 @@ class CitaServiceTest {
 
     @Test
     void unaFechaPasadaNoTieneBloquesDisponibles() {
-        var disp = servicio.disponibilidad(LocalDate.now().minusDays(1));
+        var disp = servicio.disponibilidad(LocalDate.now(ZonaHoraria.CHILE).minusDays(1));
 
         assertThat(disp.disponibles()).isEmpty();
         verifyNoInteractions(citas);
