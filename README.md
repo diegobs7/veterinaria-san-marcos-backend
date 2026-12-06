@@ -16,7 +16,10 @@ Spring Boot (Java 21) · MySQL 8.4 en Docker · Spring Security + JWT (HS256) ·
 - Un usuario solo puede ver o modificar su propia cuenta; el administrador puede gestionar todas las de su aplicación.
 - CORS: solo los orígenes indicados en `CORS_ORIGENES` pueden llamar a la API desde el navegador.
 - Catálogo: consultar categorías y servicios es público (`GET`); crear, modificar y eliminar es solo para el administrador de la **veterinaria** (`Permisos.ADMIN_VETERINARIA`). Un administrador de Kaiju recibe 403.
-- Las reglas de negocio se validan en el servidor y responden 409 con un mensaje claro, antes de que la base de datos rechace la operación.
+- Las reglas de negocio se validan en el servidor y responden 409 con un mensaje claro, antes de que la base de datos rechace la operación. Si la base rechaza algo que no se previó, la API responde 409 con el mensaje genérico "El registro ya existe o viola una restricción" y la causa real queda en el log.
+- Las citas guardan una mascota real (`mascota_id`), no un texto: el dueño sale del token y solo puede agendar con sus mascotas.
+- Para saber si una fecha y hora ya pasaron se usa la hora de Chile (`ZonaHoraria`), no la del servidor.
+- Los reportes son solo para el administrador de la veterinaria: las atenciones se cuentan según la fecha de la cita y los pacientes nuevos según la fecha en que se registró la mascota. El día `hasta` se incluye completo.
 
 ## Un backend para dos aplicaciones
 El mismo backend guarda los usuarios de la página de la veterinaria y de la app PocketTrack Kaiju. Cada usuario pertenece a una `aplicacion`, que se envía en el login y en el registro.
@@ -39,8 +42,10 @@ erDiagram
     ROLES ||--o{ USUARIOS : "tiene"
     CATEGORIAS ||--o{ SERVICIOS : "agrupa"
     SERVICIOS ||--o{ SERVICIO_INCLUYE : "incluye"
+    USUARIOS ||--o{ MASCOTAS : "registra"
     USUARIOS ||--o{ CITAS : "agenda"
     SERVICIOS ||--o{ CITAS : "se solicita en"
+    MASCOTAS ||--o{ CITAS : "se atiende en"
 
     ROLES {
         bigint id PK
@@ -85,12 +90,23 @@ erDiagram
         bigint servicio_id FK
         varchar item
     }
+    MASCOTAS {
+        bigint id PK
+        bigint usuario_id FK "dueño"
+        varchar nombre
+        varchar especie
+        varchar raza
+        varchar sexo
+        date fecha_nacimiento
+        boolean esterilizada
+        varchar comentario
+        datetime creada_en
+    }
     CITAS {
         bigint id PK
         bigint usuario_id FK "dueño que agenda"
         bigint servicio_id FK
-        varchar mascota
-        varchar especie
+        bigint mascota_id FK
         date fecha
         time hora
         varchar estado "PENDIENTE, CONFIRMADA, CANCELADA o COMPLETADA"
@@ -168,6 +184,12 @@ sequenceDiagram
 | Reglas de citas con 409 (horario ocupado, misma mascota, cita cancelada) | Listo | Sí | Sí | Sí |
 | Servicio con citas no se puede eliminar (409) | Listo | Sí | Sí | Sí |
 | Citas conectadas al frontend React | Listo | Sí | Sí | Sí |
+| Citas: disponibilidad por fecha, reagendar y comprobante | Listo | Sí | Sí | Sí |
+| Mascotas: registrar, listar, ver, modificar y eliminar (con Swagger) | Listo | Sí | Sí | Sí |
+| Mascotas conectadas al frontend React | Listo | Sí | Sí | Sí |
+| Reportes del administrador: atenciones y pacientes nuevos por período | Listo | Sí | Sí | Sí |
+| Reportes conectados al frontend React | Listo | Sí | Sí | Sí |
+| Backend como servicio de la EC2, con IP elástica | Listo | Sí | Sí | Sí |
 | Pruebas unitarias automáticas (JUnit y Mockito) | Listo | Sí | Sí | Sí |
 
 ## Rutas
@@ -196,6 +218,15 @@ sequenceDiagram
 | POST | `/api/v1/servicios` | Solo ADMINISTRADOR de VETERINARIA |
 | PUT | `/api/v1/servicios/{id}` | Solo ADMINISTRADOR de VETERINARIA |
 | DELETE | `/api/v1/servicios/{id}` | Solo ADMINISTRADOR de VETERINARIA |
+| GET | `/api/v1/mascotas` | Dueño (solo las suyas), Recepcionista y Administrador (todas) |
+| GET | `/api/v1/mascotas/{id}` | Dueño de la mascota, Recepcionista o Administrador |
+| POST | `/api/v1/mascotas` | Solo dueño |
+| PUT | `/api/v1/mascotas/{id}` | Solo su dueño |
+| DELETE | `/api/v1/mascotas/{id}` | Solo su dueño |
+| GET | `/api/v1/reportes/atenciones?desde=&hasta=` | Solo ADMINISTRADOR de VETERINARIA |
+| GET | `/api/v1/reportes/pacientes-nuevos?desde=&hasta=` | Solo ADMINISTRADOR de VETERINARIA |
+
+Las rutas de citas están en la sección **Citas**.
 
 Documentación interactiva (Swagger UI): `http://<IP-EC2>:8080/swagger-ui.html`. Usar **Authorize** y pegar solo el token (`accessToken` de la respuesta del login). Las rutas con candado son las que piden token; cada una documenta sus respuestas (200/201/204, 400, 401, 403, 404 y 409).
 
@@ -222,39 +253,72 @@ Si ya hay datos, no se modifica nada, así se conservan los cambios del administ
 
 | Método | Ruta | Acceso |
 |---|---|---|
-| GET | `/api/v1/citas` | Dueño (solo las suyas), Recepcionista y Administrador (todas) de la VETERINARIA |
+| GET | `/api/v1/citas` | Dueño (solo las suyas), Recepcionista y Administrador (todas) de la VETERINARIA. El administrador puede filtrar con `?usuarioId=` |
+| GET | `/api/v1/citas/disponibilidad?fecha=AAAA-MM-DD` | Usuarios de la VETERINARIA |
 | GET | `/api/v1/citas/{id}` | Dueño de la cita, Recepcionista o Administrador |
-| POST | `/api/v1/citas` | Solo dueño (queda `PENDIENTE`) |
+| GET | `/api/v1/citas/{id}/comprobante` | Dueño de la cita, Recepcionista o Administrador |
+| POST | `/api/v1/citas` | Solo dueño (queda `PENDIENTE`); se envía `servicioId`, `mascotaId`, `fecha` y `hora` |
 | PATCH | `/api/v1/citas/{id}/estado` | Dueño (solo cancelar las suyas), Recepcionista y Administrador |
+| PATCH | `/api/v1/citas/{id}/reagendar` | Solo personal (Recepcionista o Administrador); la cita vuelve a `PENDIENTE` |
 | DELETE | `/api/v1/citas/{id}` | Solo Administrador |
 
 Reglas de negocio:
-- No se confirma una cita en un horario que ya tiene otra cita confirmada: **409**.
-- Una mascota no puede tener dos citas el mismo día a la misma hora: **409**.
-- Una cita cancelada no se puede modificar: **409**.
-- Un dueño no puede ver ni cambiar la cita de otra persona: **403**. El dueño solo puede cancelar; confirmar o completar es del personal.
+- La hora debe ser uno de los bloques de atención (`AGENDA_BLOQUES`) y la fecha y hora no pueden haber pasado, en hora de Chile: **400**.
+- La mascota debe existir (**404**) y ser del dueño que agenda (**403**).
+- Una mascota no puede tener dos citas el mismo día a la misma hora (si no está cancelada): **409**.
+- Estados válidos: `PENDIENTE` a `CONFIRMADA` o `CANCELADA`, y `CONFIRMADA` a `COMPLETADA` o `CANCELADA`. Una cita cancelada o completada no se puede modificar ni reagendar: **409**.
+- No se confirma una cita (ni se reagenda) a un horario que ya tiene otra cita confirmada: **409**.
+- Un dueño no puede ver ni cambiar la cita de otra persona: **403**. El dueño solo puede cancelar; confirmar, completar y reagendar es del personal.
+- La disponibilidad de una fecha entrega los bloques configurados, los ocupados (citas confirmadas) y los disponibles; en el día de hoy no incluye las horas que ya pasaron.
+- El comprobante incluye código, dueño y su correo, mascota y especie, servicio, precio, descuento, fecha, hora y estado.
+
+## Mascotas
+
+Código en el paquete `mascota`. Cada mascota pertenece a un dueño (`usuario_id`).
+
+| Dato | Regla |
+|---|---|
+| Dueño | Sale del token; el cliente no lo envía |
+| Quién ve | El dueño solo las suyas; el personal, todas |
+| Quién registra, modifica y elimina | Solo el dueño, y solo sus propias mascotas (otro dueño recibe 403) |
+| Nombre | Único entre las mascotas del mismo dueño: **409** "Ya registraste una mascota con ese nombre" |
+| Sexo | `Macho` o `Hembra` (opcional) |
+| Fecha de nacimiento | Opcional, anterior a hoy |
+| Fecha de registro | La guarda el servidor (`creada_en`); la usa el reporte de pacientes nuevos |
+
+## Reportes (administrador)
+
+Código en el paquete `reporte`. Solo el administrador de la veterinaria; las fechas van como `AAAA-MM-DD` y las dos son obligatorias.
+
+| Reporte | Ruta | Qué entrega |
+|---|---|---|
+| Atenciones | `GET /api/v1/reportes/atenciones?desde=2026-12-01&hasta=2026-12-31` | `total` de citas del período, y su desglose `porEstado` y `porServicio` (del más pedido al menos pedido) |
+| Pacientes nuevos | `GET /api/v1/reportes/pacientes-nuevos?desde=2026-12-01&hasta=2026-12-31` | `total` de mascotas registradas en el período, y su desglose `porEspecie` |
+
+Reglas:
+- Las atenciones se cuentan según la **fecha de la cita**; los pacientes nuevos, según la **fecha de registro de la mascota**.
+- Ambos extremos se incluyen: el día `hasta` se cuenta completo.
+- `desde` posterior a `hasta`, una fecha que falta o con formato inválido: **400**. Sin token: **401**. Con un rol que no es administrador de la veterinaria: **403**.
+- Los estados sin citas aparecen con total 0 en `porEstado`.
 
 ## Pruebas unitarias automáticas
-Están en `src/test/java` y usan JUnit 5 y Mockito (los repositorios se simulan, así que no necesitan MySQL encendido).
+Están en `src/test/java` y usan JUnit 5 y Mockito (los repositorios se simulan, así que no necesitan MySQL encendido). Hay 53 pruebas unitarias, y el nombre de cada método describe la regla que comprueba.
 
-| Clase | Prueba | Qué comprueba |
+| Clase | Pruebas | Qué comprueba |
 |---|---|---|
-| `CitaServiceTest` | `confirmarEnUnHorarioOcupadoResponde409` | No se confirma una cita si ya hay otra confirmada en ese horario |
-| `CitaServiceTest` | `confirmarEnUnHorarioLibreCambiaElEstado` | Con el horario libre la cita pasa a `CONFIRMADA` |
-| `CitaServiceTest` | `unDuenoNoPuedeConfirmarSuCita` | El dueño no puede confirmar: solo el personal |
-| `CitaServiceTest` | `unDuenoPuedeCancelarSuCita` | El dueño sí puede cancelar la suya |
-| `CitaServiceTest` | `unDuenoNoPuedeVerLaCitaDeOtro` | Ver la cita de otra persona responde 403 |
-| `CitaServiceTest` | `unaCitaCanceladaNoSePuedeModificar` | Modificar una cita cancelada responde 409 |
-| `CitaServiceTest` | `laMismaMascotaNoPuedeTenerDosCitasALaMismaHora` | La misma mascota no repite día y hora (409) |
-| `CitaServiceTest` | `agendarConUnServicioInexistenteResponde404` | Agendar con un servicio que no existe responde 404 |
-| `ServicioServiceTest` | `noSeEliminaUnServicioQueTieneCitas` | Eliminar un servicio con citas responde 409 |
+| `CitaServiceTest` | 28 | Agendar con la mascota del dueño (404, 403 y 400 por bloque o fecha inválida), la misma mascota no repite horario, estados válidos y cita cancelada o completada, confirmar en horario ocupado (409), reagendar, comprobante con y sin descuento, disponibilidad por fecha, permisos del dueño y filtro por usuario |
+| `MascotaServiceTest` | 10 | Registrar con el dueño del token, nombre repetido al crear y al modificar (409), mascota inexistente (404), el dueño no ve ni elimina la mascota de otro (403), listado del dueño y del personal, modificar y eliminar |
+| `ReporteServiceTest` | 4 | Atenciones: estados sin citas en cero, período sin citas, un solo día y `desde` posterior a `hasta` (400, sin consultar la base) |
+| `ReportePacientesServiceTest` | 4 | Pacientes nuevos: total y desglose por especie, período sin mascotas, el día `hasta` completo y `desde` posterior a `hasta` (400) |
+| `UsuarioServiceTest` | 6 | Editar el perfil propio sin cambiar el rol, dueño y recepcionista no editan a otros, el administrador sí, nadie cambia su propio rol, no se asigna un rol de otra aplicación |
+| `ServicioServiceTest` | 1 | No se elimina un servicio que tiene citas (409) |
 
-Además, `VeterinariaBackendApplicationTests` comprueba que el contexto de Spring arranca (necesita MySQL encendido y el `.env`; por eso el comando de abajo solo ejecuta las otras dos clases).
+Además, `VeterinariaBackendApplicationTests` comprueba que el contexto de Spring arranca (necesita MySQL encendido y el `.env`; por eso el comando de abajo solo ejecuta las clases `*ServiceTest`).
 
 Para ejecutarlas:
 
 ```bash
-./mvnw test -Dtest='CitaServiceTest,ServicioServiceTest'
+./mvnw test -Dtest='*ServiceTest'
 ```
 
 ## Variables del `.env`
@@ -268,6 +332,7 @@ El archivo `.env` no se sube a GitHub. Se crea a partir de `.env.example`.
 | `JWT_EXPIRATION_MINUTES` | Duración del token (por defecto 60) |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Administrador que se crea al arrancar en cada aplicación |
 | `CORS_ORIGENES` | Dirección de la página de React, por ejemplo `http://<IP-EC2>:5173`. Varias se separan con coma |
+| `AGENDA_BLOQUES` | Opcional. Horas en que se puede agendar, separadas por coma. Por defecto de 09:00 a 12:00 y de 14:00 a 17:30, cada media hora |
 
 ## Cómo ejecutar
 1. `cp .env.example .env` y completar los valores
@@ -284,6 +349,68 @@ Notas:
   docker exec -it vet-mysql mysql -u root -p veterinaria -e "ALTER TABLE usuarios DROP INDEX NOMBRE_DEL_INDICE_ANTIGUO;"
   ```
   Se conserva `uk_usuarios_email_aplicacion`.
+
+## Despliegue en la EC2 (servicio)
+
+El backend corre en una instancia EC2 como servicio de systemd, así que se levanta solo cuando la instancia se enciende o se reinicia. Docker arranca con el sistema y el contenedor `vet-mysql` tiene `restart: unless-stopped`.
+
+- Dirección: `http://54.236.143.16:8080` (IP elástica: no cambia al reiniciar la instancia).
+- Documentación: `http://54.236.143.16:8080/swagger-ui.html`.
+- El puerto `8080` está abierto en el grupo de seguridad de la instancia.
+
+Cómo se dejó configurado:
+
+1. Empaquetar el proyecto (genera `target/veterinaria-backend-0.0.1-SNAPSHOT.jar`):
+   ```bash
+   ./mvnw -DskipTests package
+   ```
+2. Crear `/etc/systemd/system/veterinaria-backend.service`:
+   ```ini
+   [Unit]
+   Description=Backend Veterinaria San Marcos
+   After=network.target docker.service
+   Wants=docker.service
+
+   [Service]
+   User=ubuntu
+   WorkingDirectory=/home/ubuntu/veterinaria-san-marcos-backend
+   EnvironmentFile=/home/ubuntu/veterinaria-san-marcos-backend/.env
+   ExecStart=/usr/bin/java -jar /home/ubuntu/veterinaria-san-marcos-backend/target/veterinaria-backend-0.0.1-SNAPSHOT.jar
+   Restart=on-failure
+   RestartSec=15
+
+   [Install]
+   WantedBy=multi-user.target
+   ```
+3. Activarlo:
+   ```bash
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now veterinaria-backend
+   ```
+
+Comandos útiles:
+
+| Para | Comando |
+|---|---|
+| Ver si está activo | `systemctl is-active veterinaria-backend` |
+| Ver el log | `sudo journalctl -u veterinaria-backend -n 50 --no-pager` |
+| Actualizar el código | `git pull`, luego `./mvnw -q -DskipTests package` y `sudo systemctl restart veterinaria-backend` |
+
+Notas:
+- `EnvironmentFile` lee el `.env` con el formato `CLAVE=valor`, sin comillas ni `export`.
+- Si el backend arranca antes de que MySQL esté listo, falla y reintenta cada 15 segundos hasta conectarse.
+- Probado reiniciando la instancia: Swagger volvió a responder solo, con la misma IP.
+
+Base de datos de una versión anterior. `ddl-auto=update` agrega columnas pero no borra las que sobran, y eso rompe las citas nuevas:
+- La tabla `citas` antigua tiene las columnas `especie` y `mascota` (texto) como obligatorias. Sin borrarlas, agendar falla con "Field 'especie' doesn't have a default value" y la API responde el 409 genérico. Con la base encendida:
+  ```bash
+  docker exec -e MYSQL_PWD="$DB_PASSWORD" vet-mysql mysql -u "$DB_USER" veterinaria \
+    -e "ALTER TABLE citas DROP COLUMN especie, DROP COLUMN mascota;"
+  ```
+- Las citas guardadas con la versión anterior no tienen una mascota válida (`mascota_id` en 0) y rompen la llave foránea. Antes de borrarlas conviene un respaldo:
+  ```bash
+  docker exec -e MYSQL_PWD="$DB_PASSWORD" vet-mysql mysqldump --no-tablespaces -u "$DB_USER" veterinaria citas > ~/respaldo_citas.sql
+  ```
 
 ## Pruebas realizadas (16-nov-2026)
 
@@ -362,6 +489,21 @@ En Swagger y desde la página de React, con una cuenta de dueño, otra de admini
 | 53 | Administrador modifica una cita cancelada | 409 | 409 "Una cita cancelada no se puede modificar" |
 | 54 | Se elimina un servicio que tiene citas | 409 | 409 "No se puede eliminar un servicio que tiene citas" |
 | 55 | La misma mascota repite día y hora (desde la página) | 409 | 409 "Tu mascota ya tiene una cita ese día a esa hora" |
+
+## Pruebas de reportes, mascotas y despliegue (05-dic-2026)
+Con `curl` y desde la página de React, como administrador y como cliente de VETERINARIA.
+
+| # | Prueba | Esperado | Obtenido |
+|---|--------|----------|----------|
+| 56 | Reporte de atenciones del año con token de administrador | 200 con `total`, `porEstado` y `porServicio` | 200 |
+| 57 | Reporte de pacientes nuevos del año con token de administrador | 200 con `total` y `porEspecie` | 200 |
+| 58 | Reporte con `desde` posterior a `hasta` | 400 | 400 |
+| 59 | Reporte sin token | 401 | 401 |
+| 60 | Cliente registra una mascota (`POST /mascotas`) | La mascota queda a nombre del dueño del token | Creada (id 3) |
+| 61 | Cliente agenda 3 citas con esa mascota | Quedan `PENDIENTE` | SOL-0004, SOL-0005 y SOL-0006 |
+| 62 | Cliente agenda una cita desde la página (formulario con su mascota) | Solicitud enviada, `PENDIENTE` | SOL-0007 |
+| 63 | Página de React: reportes de atenciones y pacientes nuevos con los datos anteriores | Los totales coinciden con los estados de las citas | Funciona |
+| 64 | Reiniciar la instancia EC2 | Docker, MySQL y el backend vuelven solos, con la misma IP | Swagger carga sin intervención |
 
 ## Uso desde la app PocketTrack Kaiju
 
