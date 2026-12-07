@@ -10,6 +10,11 @@ public interface VacunaRepository extends JpaRepository<Vacuna, Long> {
 
     List<Vacuna> findByMascotaIdOrderByFechaAplicacionDescIdDesc(Long mascotaId);
 
+    // Para no borrar un usuario con vacunas: las de sus mascotas o las que registró como personal
+    boolean existsByMascotaDuenoId(Long duenoId);
+
+    boolean existsByRegistradaPorId(Long usuarioId);
+
     @Query("""
             select v from Vacuna v
             join fetch v.mascota m

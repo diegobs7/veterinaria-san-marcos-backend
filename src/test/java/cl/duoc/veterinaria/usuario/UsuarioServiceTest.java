@@ -3,6 +3,7 @@ package cl.duoc.veterinaria.usuario;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -10,11 +11,14 @@ import static org.mockito.Mockito.when;
 
 import cl.duoc.veterinaria.auth.AuthDtos.UsuarioResponse;
 import cl.duoc.veterinaria.common.ApiException;
+import cl.duoc.veterinaria.mascota.Mascota;
+import cl.duoc.veterinaria.mascota.MascotaRepository;
 import cl.duoc.veterinaria.rol.Rol;
 import cl.duoc.veterinaria.rol.RolRepository;
 import cl.duoc.veterinaria.security.UsuarioPrincipal;
 import cl.duoc.veterinaria.usuario.UsuarioDtos.ActualizarUsuarioRequest;
 import cl.duoc.veterinaria.usuario.UsuarioDtos.CambiarRolRequest;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -36,6 +40,10 @@ class UsuarioServiceTest {
     private RolRepository roles;
     @Mock
     private PasswordEncoder encoder;
+    @Mock
+    private MascotaRepository mascotas;
+    @Mock
+    private HistorialDeUsuario historial;
 
     @InjectMocks
     private UsuarioService servicio;
@@ -106,6 +114,39 @@ class UsuarioServiceTest {
                 .isInstanceOfSatisfying(ApiException.class,
                         e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.CONFLICT));
         verify(usuarios, never()).findById(any());
+    }
+
+    @Test
+    void eliminarUnUsuarioSinHistorialBorraTambienSusMascotas() {
+        Mascota luna = mock(Mascota.class);
+        when(usuarios.findById(9L)).thenReturn(Optional.of(beto));
+        when(historial.tiene(9L)).thenReturn(false);
+        when(mascotas.findByDuenoIdOrderByNombreAsc(9L)).thenReturn(List.of(luna));
+
+        servicio.eliminar(9L, ADMIN);
+
+        verify(mascotas).deleteAll(List.of(luna));
+        verify(usuarios).delete(beto);
+    }
+
+    @Test
+    void unUsuarioConHistorialNoSeEliminaYDa409() {
+        when(usuarios.findById(9L)).thenReturn(Optional.of(beto));
+        when(historial.tiene(9L)).thenReturn(true);
+
+        assertThatThrownBy(() -> servicio.eliminar(9L, ADMIN))
+                .isInstanceOfSatisfying(ApiException.class,
+                        e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.CONFLICT));
+        verify(mascotas, never()).deleteAll(any());
+        verify(usuarios, never()).delete(any());
+    }
+
+    @Test
+    void nadiePuedeEliminarSuPropiaCuenta() {
+        assertThatThrownBy(() -> servicio.eliminar(1L, ADMIN))
+                .isInstanceOfSatisfying(ApiException.class,
+                        e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.CONFLICT));
+        verify(usuarios, never()).delete(any());
     }
 
     @Test

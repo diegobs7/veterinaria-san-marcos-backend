@@ -25,6 +25,11 @@ public interface CitaRepository extends JpaRepository<Cita, Long> {
     // Para no borrar un servicio que tiene citas
     boolean existsByServicioId(Long servicioId);
 
+    // Para no borrar un usuario que tiene citas, ni como cliente ni por sus mascotas
+    boolean existsByUsuarioId(Long usuarioId);
+
+    boolean existsByMascotaDuenoId(Long duenoId);
+
     // Reporte de atenciones: citas del período agrupadas por estado (según la fecha de la cita)
     @Query("""
             select c.estado as estado, count(c) as total

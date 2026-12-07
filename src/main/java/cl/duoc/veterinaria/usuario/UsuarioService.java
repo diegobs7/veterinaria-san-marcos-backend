@@ -2,6 +2,7 @@ package cl.duoc.veterinaria.usuario;
 
 import cl.duoc.veterinaria.auth.AuthDtos.UsuarioResponse;
 import cl.duoc.veterinaria.common.ApiException;
+import cl.duoc.veterinaria.mascota.MascotaRepository;
 import cl.duoc.veterinaria.rol.Rol;
 import cl.duoc.veterinaria.rol.RolRepository;
 import cl.duoc.veterinaria.security.UsuarioPrincipal;
@@ -23,11 +24,16 @@ public class UsuarioService {
     private final UsuarioRepository usuarios;
     private final RolRepository roles;
     private final PasswordEncoder encoder;
+    private final MascotaRepository mascotas;
+    private final HistorialDeUsuario historial;
 
-    public UsuarioService(UsuarioRepository usuarios, RolRepository roles, PasswordEncoder encoder) {
+    public UsuarioService(UsuarioRepository usuarios, RolRepository roles, PasswordEncoder encoder,
+                          MascotaRepository mascotas, HistorialDeUsuario historial) {
         this.usuarios = usuarios;
         this.roles = roles;
         this.encoder = encoder;
+        this.mascotas = mascotas;
+        this.historial = historial;
     }
 
     @Transactional(readOnly = true)
@@ -150,6 +156,14 @@ public class UsuarioService {
         if (quien.id().equals(id)) {
             throw new ApiException(HttpStatus.CONFLICT, "No puedes eliminar tu propia cuenta");
         }
-        usuarios.delete(buscar(id, quien));
+        Usuario u = buscar(id, quien);
+        // Con citas o historial clínico se conserva la cuenta: el administrador la desactiva
+        if (historial.tiene(id)) {
+            throw new ApiException(HttpStatus.CONFLICT,
+                    "No se puede eliminar: el usuario tiene citas o historial clínico. Desactívalo para conservar sus datos");
+        }
+        // Sin historial, sus mascotas se van con él
+        mascotas.deleteAll(mascotas.findByDuenoIdOrderByNombreAsc(id));
+        usuarios.delete(u);
     }
 }

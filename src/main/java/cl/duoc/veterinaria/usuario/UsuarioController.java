@@ -75,7 +75,7 @@ public class UsuarioController {
             @ApiResponse(responseCode = "204", description = "Usuario eliminado"),
             @ApiResponse(responseCode = "403", description = "Rol insuficiente"),
             @ApiResponse(responseCode = "404", description = "Usuario inexistente"),
-            @ApiResponse(responseCode = "409", description = "No puedes eliminar tu propia cuenta")})
+            @ApiResponse(responseCode = "409", description = "Es tu propia cuenta o el usuario tiene citas o historial clínico")})
     public void eliminar(@PathVariable Long id, @AuthenticationPrincipal UsuarioPrincipal quien) {
         servicio.eliminar(id, quien);
     }
