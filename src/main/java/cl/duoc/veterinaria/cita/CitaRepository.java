@@ -43,4 +43,20 @@ public interface CitaRepository extends JpaRepository<Cita, Long> {
             order by count(c) desc, s.titulo
             """)
     List<ConteoPorServicio> contarPorServicio(@Param("desde") LocalDate desde, @Param("hasta") LocalDate hasta);
+
+        // Ítems críticos: citas confirmadas del rango, para saber qué horas están ocupadas
+    List<Cita> findByFechaBetweenAndEstado(LocalDate desde, LocalDate hasta, EstadoCita estado);
+
+    // Ítems críticos: citas del rango con alguno de los estados dados, por servicio, de la más a la menos pedida
+    @Query("""
+            select s.id as servicioId, s.titulo as servicio, count(c) as total
+            from Cita c join c.servicio s
+            where c.fecha between :desde and :hasta
+              and c.estado in :estados
+            group by s.id, s.titulo
+            order by count(c) desc, s.titulo
+            """)
+    List<ConteoPorServicio> contarPorServicioYEstados(@Param("desde") LocalDate desde,
+                                                       @Param("hasta") LocalDate hasta,
+                                                       @Param("estados") List<EstadoCita> estados);
 }

@@ -3,6 +3,7 @@ package cl.duoc.veterinaria.reporte;
 import static cl.duoc.veterinaria.security.Permisos.ADMIN_VETERINARIA;
 
 import cl.duoc.veterinaria.reporte.ReporteDtos.AtencionesResponse;
+import cl.duoc.veterinaria.reporte.ReporteDtos.CriticosResponse;
 import cl.duoc.veterinaria.reporte.ReporteDtos.PacientesNuevosResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -26,10 +27,13 @@ public class ReporteController {
 
     private final ReporteService atenciones;
     private final ReportePacientesService pacientes;
+    private final ReporteCriticosService criticos;
 
-    public ReporteController(ReporteService atenciones, ReportePacientesService pacientes) {
+    public ReporteController(ReporteService atenciones, ReportePacientesService pacientes,
+                             ReporteCriticosService criticos) {
         this.atenciones = atenciones;
         this.pacientes = pacientes;
+        this.criticos = criticos;
     }
 
     @GetMapping("/atenciones")
@@ -62,5 +66,16 @@ public class ReporteController {
             @Parameter(description = "Último día del período, incluido (AAAA-MM-DD)", example = "2026-12-31")
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate hasta) {
         return pacientes.pacientesNuevos(desde, hasta);
+    }
+
+    @GetMapping("/criticos")
+    @PreAuthorize(ADMIN_VETERINARIA)
+    @Operation(summary = "Ítems críticos: agenda libre de los próximos días y servicios con más citas activas (solo administrador)")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Estado de la agenda en la ventana configurada"),
+            @ApiResponse(responseCode = "401", description = "Token ausente, inválido o vencido"),
+            @ApiResponse(responseCode = "403", description = "Rol insuficiente")})
+    public CriticosResponse criticos() {
+        return criticos.criticos();
     }
 }

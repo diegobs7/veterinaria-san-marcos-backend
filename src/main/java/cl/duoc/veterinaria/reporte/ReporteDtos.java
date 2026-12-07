@@ -44,4 +44,27 @@ public final class ReporteDtos {
             long total,
             List<ConteoEspecie> porEspecie) {
     }
+    
+    // Ítems críticos: cuánta agenda queda libre en los próximos días y qué servicios la están usando
+    public record DiaCritico(LocalDate fecha, int libres) {
+    }
+
+    public record ServicioCritico(Long servicioId, String servicio, long citasActivas) {
+
+        public static ServicioCritico de(ConteoPorServicio c) {
+            return new ServicioCritico(c.getServicioId(), c.getServicio(), c.getTotal());
+        }
+    }
+
+    public record CriticosResponse(
+            LocalDate desde,
+            LocalDate hasta,
+            int bloquesTotales,
+            int bloquesOcupados,
+            int bloquesLibres,
+            int umbralLibresPct,
+            boolean disponibilidadReducida,
+            List<DiaCritico> porDia,
+            List<ServicioCritico> servicios) {
+    }
 }
