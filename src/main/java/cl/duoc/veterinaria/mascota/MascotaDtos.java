@@ -1,5 +1,6 @@
 package cl.duoc.veterinaria.mascota;
 
+import cl.duoc.veterinaria.usuario.Usuario;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Past;
 import jakarta.validation.constraints.Pattern;
@@ -44,9 +45,17 @@ public final class MascotaDtos {
             String sexo,
             LocalDate fechaNacimiento,
             boolean esterilizada,
-            String comentario) {
+            String comentario,
+            String duenoNombre,
+            String duenoCorreo,
+            String duenoTelefono) {
 
         public static MascotaResponse de(Mascota m) {
+            Usuario dueno = m.getDueno();
+            String apellidos = dueno.getApellidos();
+            String nombreDueno = apellidos == null || apellidos.isBlank()
+                    ? dueno.getNombre()
+                    : dueno.getNombre() + " " + apellidos;
             return new MascotaResponse(
                     m.getId(),
                     m.getDueno().getId(),
@@ -56,7 +65,10 @@ public final class MascotaDtos {
                     m.getSexo(),
                     m.getFechaNacimiento(),
                     m.isEsterilizada(),
-                    m.getComentario());
+                    m.getComentario(),
+                    nombreDueno,
+                    dueno.getEmail(),
+                    dueno.getTelefono());
         }
     }
 }
