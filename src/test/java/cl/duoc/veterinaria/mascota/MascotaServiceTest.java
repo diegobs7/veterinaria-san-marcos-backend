@@ -10,6 +10,7 @@ import static org.mockito.Mockito.when;
 import cl.duoc.veterinaria.common.ApiException;
 import cl.duoc.veterinaria.mascota.MascotaDtos.MascotaRequest;
 import cl.duoc.veterinaria.mascota.MascotaDtos.MascotaResponse;
+import cl.duoc.veterinaria.rol.Rol;
 import cl.duoc.veterinaria.security.UsuarioPrincipal;
 import cl.duoc.veterinaria.usuario.Aplicacion;
 import cl.duoc.veterinaria.usuario.Usuario;
@@ -161,5 +162,53 @@ class MascotaServiceTest {
         servicio.eliminar(7L, DUENO);
 
         verify(mascotas).delete(rocky);
+    }
+
+    @Test
+    void elPersonalRegistraLaMascotaDeUnDueno() {
+        ana.setRol(new Rol("DUENO"));
+        when(usuarios.findById(5L)).thenReturn(Optional.of(ana));
+        when(mascotas.existsByDuenoIdAndNombreIgnoreCase(5L, "Luna")).thenReturn(false);
+        when(mascotas.save(any(Mascota.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        MascotaResponse r = servicio.crearParaDueno(5L, request("  Luna  "));
+
+        assertThat(r.nombre()).isEqualTo("Luna");
+        assertThat(r.duenoId()).isEqualTo(5L);
+    }
+
+    @Test
+    void registrarParaUnDuenoInexistenteResponde404() {
+        when(usuarios.findById(99L)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> servicio.crearParaDueno(99L, request("Luna")))
+                .isInstanceOfSatisfying(ApiException.class,
+                        e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.NOT_FOUND));
+        verify(mascotas, never()).save(any());
+    }
+
+    @Test
+    void noSePuedeRegistrarUnaMascotaAUnUsuarioQueNoEsDueno() {
+        ana.setRol(new Rol("RECEPCIONISTA"));
+        when(usuarios.findById(5L)).thenReturn(Optional.of(ana));
+
+        assertThatThrownBy(() -> servicio.crearParaDueno(5L, request("Luna")))
+                .isInstanceOfSatisfying(ApiException.class,
+                        e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.NOT_FOUND));
+        verify(mascotas, never()).save(any());
+    }
+
+    @Test
+    void registrarParaUnDuenoConNombreRepetidoResponde409() {
+        ana.setRol(new Rol("DUENO"));
+        when(usuarios.findById(5L)).thenReturn(Optional.of(ana));
+        when(mascotas.existsByDuenoIdAndNombreIgnoreCase(5L, "Rocky")).thenReturn(true);
+
+        assertThatThrownBy(() -> servicio.crearParaDueno(5L, request("Rocky")))
+                .isInstanceOfSatisfying(ApiException.class, e -> {
+                    assertThat(e.getStatus()).isEqualTo(HttpStatus.CONFLICT);
+                    assertThat(e.getMessage()).isEqualTo("Este dueño ya tiene una mascota con ese nombre");
+                });
+        verify(mascotas, never()).save(any());
     }
 }

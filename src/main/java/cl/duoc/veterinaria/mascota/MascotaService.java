@@ -45,10 +45,23 @@ public class MascotaService {
     public MascotaResponse crear(MascotaRequest r, UsuarioPrincipal quien) {
         Usuario dueno = usuarios.findById(quien.id())
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Usuario no encontrado"));
+        return guardar(dueno, r, "Ya registraste una mascota con ese nombre");
+    }
+
+    // El personal registra la mascota de un cliente que llega a la veterinaria
+    @Transactional
+    public MascotaResponse crearParaDueno(Long duenoId, MascotaRequest r) {
+        Usuario dueno = usuarios.findById(duenoId)
+                .filter(u -> DUENO.equals(u.getRol().getNombre()))
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Dueño no encontrado"));
+        return guardar(dueno, r, "Este dueño ya tiene una mascota con ese nombre");
+    }
+
+    private MascotaResponse guardar(Usuario dueno, MascotaRequest r, String mensajeNombreRepetido) {
         String nombre = r.nombre().trim();
 
         if (mascotas.existsByDuenoIdAndNombreIgnoreCase(dueno.getId(), nombre)) {
-            throw new ApiException(HttpStatus.CONFLICT, "Ya registraste una mascota con ese nombre");
+            throw new ApiException(HttpStatus.CONFLICT, mensajeNombreRepetido);
         }
 
         Mascota m = new Mascota(dueno, nombre, r.especie().trim(), limpiar(r.raza()),

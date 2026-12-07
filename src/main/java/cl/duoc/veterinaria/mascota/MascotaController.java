@@ -15,6 +15,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import static cl.duoc.veterinaria.security.Permisos.DUENO_VETERINARIA;
+import static cl.duoc.veterinaria.security.Permisos.PERSONAL_VETERINARIA;
 import static cl.duoc.veterinaria.security.Permisos.USUARIO_VETERINARIA;
 
 @RestController
@@ -64,6 +65,21 @@ public class MascotaController {
     public MascotaResponse crear(@Valid @RequestBody MascotaRequest body,
                                  @AuthenticationPrincipal UsuarioPrincipal quien) {
         return servicio.crear(body, quien);
+    }
+
+    @PostMapping("/dueno/{duenoId}")
+    @PreAuthorize(PERSONAL_VETERINARIA)
+    @ResponseStatus(HttpStatus.CREATED)
+    @Operation(summary = "Registrar una mascota a nombre de un dueño (solo recepcionista o administrador)")
+    @ApiResponses({
+            @ApiResponse(responseCode = "201", description = "Mascota registrada"),
+            @ApiResponse(responseCode = "400", description = "Datos inválidos"),
+            @ApiResponse(responseCode = "401", description = "Token ausente, inválido o vencido"),
+            @ApiResponse(responseCode = "403", description = "Rol insuficiente"),
+            @ApiResponse(responseCode = "404", description = "El dueño no existe"),
+            @ApiResponse(responseCode = "409", description = "Este dueño ya tiene una mascota con ese nombre")})
+    public MascotaResponse crearParaDueno(@PathVariable Long duenoId, @Valid @RequestBody MascotaRequest body) {
+        return servicio.crearParaDueno(duenoId, body);
     }
 
     @PutMapping("/{id}")
