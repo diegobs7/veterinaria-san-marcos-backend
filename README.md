@@ -22,6 +22,7 @@ Spring Boot (Java 21) · MySQL 8.4 en Docker · Flyway (migraciones) · Spring S
 - El historial clínico (consultas y vacunas) lo registra solo el personal; el dueño solo lo lee, y únicamente el de sus mascotas (otro dueño recibe 403).
 - Para saber si una fecha y hora ya pasaron se usa la hora de Chile (`ZonaHoraria`), no la del servidor.
 - Los reportes son solo para el administrador de la veterinaria: las atenciones se cuentan según la fecha de la cita y los pacientes nuevos según la fecha en que se registró la mascota. El día `hasta` se incluye completo.
+- Los ítems críticos miran la agenda de los próximos días: solo las citas `CONFIRMADA` ocupan horario (la disponibilidad es de toda la clínica), y se avisa cuando queda poco.
 
 ## Un backend para dos aplicaciones
 El mismo backend guarda los usuarios de la página de la veterinaria y de la app PocketTrack Kaiju. Cada usuario pertenece a una `aplicacion`, que se envía en el login y en el registro.
@@ -220,6 +221,7 @@ sequenceDiagram
 | Historial clínico y aviso de vacunas conectados al frontend React | Listo | Sí | Sí | Pendiente |
 | Esquema versionado con Flyway (V1) y `ddl-auto=validate` | Listo | Sí | Sí | Sí |
 | Reportes del administrador: atenciones y pacientes nuevos por período | Listo | Sí | Sí | Sí |
+| Ítems críticos de la agenda (`/reportes/criticos`) | Listo | Sí | Sí | Sí |
 | Reportes conectados al frontend React | Listo | Sí | Sí | Sí |
 | Backend como servicio de la EC2, con IP elástica | Listo | Sí | Sí | Sí |
 | Pruebas unitarias automáticas (JUnit y Mockito) | Listo | Sí | Sí | Sí |
@@ -264,6 +266,7 @@ sequenceDiagram
 | GET | `/api/v1/mascotas/vacunas-por-vencer?dias=30` | Dueño (solo las suyas), Recepcionista y Administrador (todas) |
 | GET | `/api/v1/reportes/atenciones?desde=&hasta=` | Solo ADMINISTRADOR de VETERINARIA |
 | GET | `/api/v1/reportes/pacientes-nuevos?desde=&hasta=` | Solo ADMINISTRADOR de VETERINARIA |
+| GET | `/api/v1/reportes/criticos` | Solo ADMINISTRADOR de VETERINARIA |
 
 Las rutas de citas están en la sección **Citas**.
 
@@ -381,8 +384,29 @@ Reglas:
 - `desde` posterior a `hasta`, una fecha que falta o con formato inválido: **400**. Sin token: **401**. Con un rol que no es administrador de la veterinaria: **403**.
 - Los estados sin citas aparecen con total 0 en `porEstado`.
 
+### Ítems críticos
+
+`GET /api/v1/reportes/criticos` no recibe parámetros. Revisa la agenda desde hoy y los próximos días (por defecto 7 días contando hoy) y entrega:
+
+| Campo | Qué es |
+|---|---|
+| `desde`, `hasta` | Los días revisados |
+| `bloquesTotales`, `bloquesOcupados`, `bloquesLibres` | Horarios de atención en esos días, los ocupados por una cita confirmada y los que quedan libres |
+| `umbralLibresPct` | Porcentaje de horarios libres bajo el cual se avisa |
+| `disponibilidadReducida` | `true` cuando los libres son iguales o menos que ese porcentaje de los totales |
+| `porDia` | Lista de `fecha` y `libres` de cada día |
+| `servicios` | Servicios con más citas activas en esos días: `servicioId`, `servicio` y `citasActivas`, del más pedido al menos pedido |
+
+Reglas:
+- Los horarios salen de `AGENDA_BLOQUES`. Solo una cita `CONFIRMADA` ocupa su hora, igual que al confirmar (la disponibilidad es de toda la clínica).
+- Hoy solo cuentan los horarios que todavía no pasaron, en hora de Chile.
+- Las citas activas de `servicios` son las `PENDIENTE` y `CONFIRMADA`.
+- Si no queda ningún horario por delante, `disponibilidadReducida` es `false`.
+- Se configura en el `.env` con `CRITICOS_VENTANA_DIAS` y `CRITICOS_UMBRAL_LIBRES_PCT` (ver "Variables del `.env`").
+- Sin token: **401**. Con un rol que no es administrador de la veterinaria: **403**.
+
 ## Pruebas unitarias automáticas
-Están en `src/test/java` y usan JUnit 5 y Mockito (los repositorios se simulan, así que no necesitan MySQL encendido). Hay 69 pruebas unitarias, y el nombre de cada método describe la regla que comprueba.
+Están en `src/test/java` y usan JUnit 5 y Mockito (los repositorios se simulan, así que no necesitan MySQL encendido). Hay 77 pruebas unitarias, y el nombre de cada método describe la regla que comprueba.
 
 | Clase | Pruebas | Qué comprueba |
 |---|---|---|
@@ -392,6 +416,7 @@ Están en `src/test/java` y usan JUnit 5 y Mockito (los repositorios se simulan,
 | `MascotaServiceTest` | 10 | Registrar con el dueño del token, nombre repetido al crear y al modificar (409), mascota inexistente (404), el dueño no ve ni elimina la mascota de otro (403), listado del dueño y del personal, modificar y eliminar |
 | `ReporteServiceTest` | 4 | Atenciones: estados sin citas en cero, período sin citas, un solo día y `desde` posterior a `hasta` (400, sin consultar la base) |
 | `ReportePacientesServiceTest` | 4 | Pacientes nuevos: total y desglose por especie, período sin mascotas, el día `hasta` completo y `desde` posterior a `hasta` (400) |
+| `ReporteCriticosServiceTest` | 8 | Ítems críticos: sin citas todos los horarios libres, una cita confirmada ocupa su horario, hoy no cuenta los horarios que ya pasaron, justo en el umbral queda reducida y con un horario ocupado menos no, servicios en el orden del repositorio, ventana configurable y sin horarios por delante no hay aviso |
 | `UsuarioServiceTest` | 6 | Editar el perfil propio sin cambiar el rol, dueño y recepcionista no editan a otros, el administrador sí, nadie cambia su propio rol, no se asigna un rol de otra aplicación |
 | `ServicioServiceTest` | 1 | No se elimina un servicio que tiene citas (409) |
 
@@ -412,6 +437,8 @@ El esquema ya no lo crea Hibernate: lo versiona Flyway con archivos SQL en `src/
 | Base vacía | Flyway aplica `V1__esquema_inicial.sql` y crea las 9 tablas. Después se cargan el administrador y el catálogo (ver "Carga inicial") |
 | Base que ya existía, creada antes con `ddl-auto=update` | Flyway la toma como la versión 1 (`baseline-on-migrate`) y no cambia nada |
 | Una entidad cambió y no hay migración | El arranque falla con un error de `Schema-validation` que indica la tabla o la columna |
+
+Ojo: al tomar una base existente como versión 1, Flyway **no ejecuta** `V1`. Si `V1` trae tablas que esa base no tiene (en la EC2 faltaban `consultas` y `vacunas`), hay que crearlas a mano con su `CREATE TABLE` antes de arrancar; si no, el arranque falla en la validación.
 
 Para cambiar el esquema (agregar una columna o una tabla):
 1. Cambiar la entidad en Java.
@@ -439,6 +466,8 @@ El archivo `.env` no se sube a GitHub. Se crea a partir de `.env.example`.
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Administrador que se crea al arrancar en cada aplicación |
 | `CORS_ORIGENES` | Dirección de la página de React, por ejemplo `http://54.236.143.16:5173`. Varias se separan con coma |
 | `AGENDA_BLOQUES` | Opcional. Horas en que se puede agendar, separadas por coma. Por defecto de 09:00 a 12:00 y de 14:00 a 17:30, cada media hora |
+| `CRITICOS_VENTANA_DIAS` | Opcional. Cuántos días, contando hoy, revisa el reporte de ítems críticos. Por defecto 7 |
+| `CRITICOS_UMBRAL_LIBRES_PCT` | Opcional. Porcentaje de horarios libres o menos que marca la disponibilidad como reducida. Por defecto 30 |
 
 ## Cómo ejecutar
 1. `cp .env.example .env` y completar los valores
@@ -616,6 +645,15 @@ Con `curl` y desde la página de React, como administrador y como cliente de VET
 | 62 | Cliente agenda una cita desde la página (formulario con su mascota) | Solicitud enviada, `PENDIENTE` | SOL-0007 |
 | 63 | Página de React: reportes de atenciones y pacientes nuevos con los datos anteriores | Los totales coinciden con los estados de las citas | Funciona |
 | 64 | Reiniciar la instancia EC2 | Docker, MySQL y el backend vuelven solos, con la misma IP | Swagger carga sin intervención |
+
+## Pruebas de ítems críticos (06-dic-2026)
+En la EC2 con `curl` y desde la página de React, como administrador.
+
+| # | Prueba | Esperado | Obtenido |
+|---|--------|----------|----------|
+| 65 | `GET /api/v1/reportes/criticos` con token de administrador | 200 con `bloquesTotales`, `bloquesLibres`, `porDia` y `servicios` | 200 |
+| 66 | Lo mismo sin token | 401 | 401 |
+| 67 | Página de React: Reportes muestra los ítems críticos | Badge de disponibilidad, horarios libres por día y servicios con citas activas | Muestra "Disponibilidad normal", 90 de 90 horarios libres y 2 servicios |
 
 ## Uso desde la app PocketTrack Kaiju
 
