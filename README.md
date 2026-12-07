@@ -23,6 +23,7 @@ Spring Boot (Java 21) · MySQL 8.4 en Docker · Flyway (migraciones) · Spring S
 - Para saber si una fecha y hora ya pasaron se usa la hora de Chile (`ZonaHoraria`), no la del servidor.
 - Los reportes son solo para el administrador de la veterinaria: las atenciones se cuentan según la fecha de la cita y los pacientes nuevos según la fecha en que se registró la mascota. El día `hasta` se incluye completo.
 - Los ítems críticos miran la agenda de los próximos días: solo las citas `CONFIRMADA` ocupan horario (la disponibilidad es de toda la clínica), y se avisa cuando queda poco.
+- Los mensajes de Contacto y las evaluaciones de la atención se guardan en la base (`mensajes_contacto` y `evaluaciones`). Cualquiera puede enviarlos sin iniciar sesión; solo el administrador de la veterinaria los lista.
 
 ## Un backend para dos aplicaciones
 El mismo backend guarda los usuarios de la página de la veterinaria y de la app PocketTrack Kaiju. Cada usuario pertenece a una `aplicacion`, que se envía en el login y en el registro.
@@ -222,6 +223,8 @@ sequenceDiagram
 | Esquema versionado con Flyway (V1) y `ddl-auto=validate` | Listo | Sí | Sí | Sí |
 | Reportes del administrador: atenciones y pacientes nuevos por período | Listo | Sí | Sí | Sí |
 | Ítems críticos de la agenda (`/reportes/criticos`) | Listo | Sí | Sí | Sí |
+| Mensajes de contacto y evaluaciones en la base (tablas de la migración V2) | Listo | Sí | Sí | Sí |
+| Pantalla de Mensajes del administrador en el frontend React | Listo | Sí | Sí | Pendiente |
 | Reportes conectados al frontend React | Listo | Sí | Sí | Sí |
 | Backend como servicio de la EC2, con IP elástica | Listo | Sí | Sí | Sí |
 | Pruebas unitarias automáticas (JUnit y Mockito) | Listo | Sí | Sí | Sí |
@@ -267,6 +270,10 @@ sequenceDiagram
 | GET | `/api/v1/reportes/atenciones?desde=&hasta=` | Solo ADMINISTRADOR de VETERINARIA |
 | GET | `/api/v1/reportes/pacientes-nuevos?desde=&hasta=` | Solo ADMINISTRADOR de VETERINARIA |
 | GET | `/api/v1/reportes/criticos` | Solo ADMINISTRADOR de VETERINARIA |
+| POST | `/api/v1/contacto` | Público (no necesita token) |
+| GET | `/api/v1/contacto` | Solo ADMINISTRADOR de VETERINARIA |
+| POST | `/api/v1/evaluaciones` | Público (no necesita token) |
+| GET | `/api/v1/evaluaciones` | Solo ADMINISTRADOR de VETERINARIA |
 
 Las rutas de citas están en la sección **Citas**.
 
@@ -405,8 +412,25 @@ Reglas:
 - Se configura en el `.env` con `CRITICOS_VENTANA_DIAS` y `CRITICOS_UMBRAL_LIBRES_PCT` (ver "Variables del `.env`").
 - Sin token: **401**. Con un rol que no es administrador de la veterinaria: **403**.
 
+## Contacto y evaluaciones
+El formulario de Contacto y el de evaluación de la atención guardan en la base, no en el navegador. Quien los envía no necesita iniciar sesión; solo el administrador de la veterinaria puede listarlos.
+
+| Método | Ruta | Cuerpo | Quién |
+|---|---|---|---|
+| POST | `/api/v1/contacto` | `nombre`, `correo`, `mensaje` | Público |
+| GET | `/api/v1/contacto` | - | Solo ADMINISTRADOR de VETERINARIA |
+| POST | `/api/v1/evaluaciones` | `calificacion` (1 a 5), `comentario` y `correo` opcionales | Público |
+| GET | `/api/v1/evaluaciones` | - | Solo ADMINISTRADOR de VETERINARIA |
+
+Reglas:
+- Contacto: `nombre` de 3 a 100 caracteres, `correo` con formato válido (máximo 100) y `mensaje` de hasta 500. Los tres son obligatorios.
+- Evaluación: `calificacion` entre 1 y 5 es obligatoria; `comentario` (hasta 500) y `correo` (válido, máximo 100) son opcionales y, si vienen vacíos, se guardan como nulos.
+- La fecha de envío la pone el servidor en hora de Chile. Los listados salen del más reciente al más antiguo.
+- Datos inválidos: **400** con el detalle de cada campo. Listar sin token: **401**. Listar con un rol que no es administrador de la veterinaria: **403**.
+- Las tablas `mensajes_contacto` y `evaluaciones` las crea la migración `V2__contacto_y_evaluaciones.sql`.
+
 ## Pruebas unitarias automáticas
-Están en `src/test/java` y usan JUnit 5 y Mockito (los repositorios se simulan, así que no necesitan MySQL encendido). Hay 77 pruebas unitarias, y el nombre de cada método describe la regla que comprueba.
+Están en `src/test/java` y usan JUnit 5 y Mockito (los repositorios se simulan, así que no necesitan MySQL encendido). Hay 82 pruebas unitarias, y el nombre de cada método describe la regla que comprueba.
 
 | Clase | Pruebas | Qué comprueba |
 |---|---|---|
@@ -417,6 +441,8 @@ Están en `src/test/java` y usan JUnit 5 y Mockito (los repositorios se simulan,
 | `ReporteServiceTest` | 4 | Atenciones: estados sin citas en cero, período sin citas, un solo día y `desde` posterior a `hasta` (400, sin consultar la base) |
 | `ReportePacientesServiceTest` | 4 | Pacientes nuevos: total y desglose por especie, período sin mascotas, el día `hasta` completo y `desde` posterior a `hasta` (400) |
 | `ReporteCriticosServiceTest` | 8 | Ítems críticos: sin citas todos los horarios libres, una cita confirmada ocupa su horario, hoy no cuenta los horarios que ya pasaron, justo en el umbral queda reducida y con un horario ocupado menos no, servicios en el orden del repositorio, ventana configurable y sin horarios por delante no hay aviso |
+| `ContactoServiceTest` | 2 | Registrar un mensaje quitando los espacios sobrantes y listar los mensajes |
+| `EvaluacionServiceTest` | 3 | Registrar una evaluación, comentario y correo vacíos quedan nulos, listar las evaluaciones |
 | `UsuarioServiceTest` | 6 | Editar el perfil propio sin cambiar el rol, dueño y recepcionista no editan a otros, el administrador sí, nadie cambia su propio rol, no se asigna un rol de otra aplicación |
 | `ServicioServiceTest` | 1 | No se elimina un servicio que tiene citas (409) |
 
@@ -434,8 +460,8 @@ El esquema ya no lo crea Hibernate: lo versiona Flyway con archivos SQL en `src/
 
 | Situación | Qué pasa al arrancar |
 |---|---|
-| Base vacía | Flyway aplica `V1__esquema_inicial.sql` y crea las 9 tablas. Después se cargan el administrador y el catálogo (ver "Carga inicial") |
-| Base que ya existía, creada antes con `ddl-auto=update` | Flyway la toma como la versión 1 (`baseline-on-migrate`) y no cambia nada |
+| Base vacía | Flyway aplica `V1__esquema_inicial.sql` y `V2__contacto_y_evaluaciones.sql` y crea las 11 tablas. Después se cargan el administrador y el catálogo (ver "Carga inicial") |
+| Base que ya existía, creada antes con `ddl-auto=update` | Flyway la toma como la versión 1 (`baseline-on-migrate`) y aplica solo las migraciones siguientes (`V2`) |
 | Una entidad cambió y no hay migración | El arranque falla con un error de `Schema-validation` que indica la tabla o la columna |
 
 Ojo: al tomar una base existente como versión 1, Flyway **no ejecuta** `V1`. Si `V1` trae tablas que esa base no tiene (en la EC2 faltaban `consultas` y `vacunas`), hay que crearlas a mano con su `CREATE TABLE` antes de arrancar; si no, el arranque falla en la validación.
@@ -445,7 +471,7 @@ Para cambiar el esquema (agregar una columna o una tabla):
 2. Crear un archivo nuevo `V2__descripcion_del_cambio.sql` (`V3`, `V4`, etc. después) con el `ALTER TABLE` o el `CREATE TABLE`. Un archivo ya aplicado no se edita.
 3. Arrancar: Flyway lo aplica y registra en `flyway_schema_history`.
 
-`V1__esquema_inicial.sql` se generó desde una base limpia creada por Hibernate con `scripts/generar-esquema-v1.sh`. Las tablas actuales son `usuarios`, `roles`, `categorias`, `servicios`, `servicio_incluye`, `mascotas`, `citas`, `consultas` y `vacunas`.
+`V1__esquema_inicial.sql` se generó desde una base limpia creada por Hibernate con `scripts/generar-esquema-v1.sh`. Las tablas actuales son `usuarios`, `roles`, `categorias`, `servicios`, `servicio_incluye`, `mascotas`, `citas`, `consultas` y `vacunas`. La migración `V2` agrega `mensajes_contacto` y `evaluaciones`.
 
 Para ver qué migraciones tiene aplicadas una base:
 
@@ -654,6 +680,19 @@ En la EC2 con `curl` y desde la página de React, como administrador.
 | 65 | `GET /api/v1/reportes/criticos` con token de administrador | 200 con `bloquesTotales`, `bloquesLibres`, `porDia` y `servicios` | 200 |
 | 66 | Lo mismo sin token | 401 | 401 |
 | 67 | Página de React: Reportes muestra los ítems críticos | Badge de disponibilidad, horarios libres por día y servicios con citas activas | Muestra "Disponibilidad normal", 90 de 90 horarios libres y 2 servicios |
+
+## Pruebas de contacto y evaluaciones (06-dic-2026)
+En la EC2 con `curl` y desde la página de React.
+
+| # | Prueba | Esperado | Obtenido |
+|---|--------|----------|----------|
+| 68 | `POST /api/v1/contacto` con nombre, correo y mensaje válidos, sin token | 201 | 201 |
+| 69 | `POST /api/v1/contacto` con campos inválidos | 400 con el detalle de `nombre`, `correo` y `mensaje` | 400 |
+| 70 | `POST /api/v1/evaluaciones` con calificación 5, sin token | 201 | 201 |
+| 71 | `POST /api/v1/evaluaciones` con calificación 6 | 400 "La calificación máxima es 5" | 400 |
+| 72 | `GET /api/v1/contacto` sin token | 401 | 401 |
+| 73 | Página de React: enviar el formulario de Contacto y el de evaluación | Una fila nueva en `mensajes_contacto` y otra en `evaluaciones`, con hora de Chile | Filas con id 2 en ambas tablas |
+| 74 | Página de React: Mensajes como administrador | Lista los mensajes y las evaluaciones con el promedio | Muestra ambos listados y "Promedio 4.5 de 5" |
 
 ## Uso desde la app PocketTrack Kaiju
 
