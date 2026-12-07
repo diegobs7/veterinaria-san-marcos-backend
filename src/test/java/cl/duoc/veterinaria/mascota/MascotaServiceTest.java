@@ -123,6 +123,26 @@ class MascotaServiceTest {
     }
 
     @Test
+    void laListaIncluyeLosDatosDeContactoDelDueno() {
+        ReflectionTestUtils.setField(ana, "apellidos", "Pérez");
+        ReflectionTestUtils.setField(ana, "telefono", "+56911112222");
+        when(mascotas.findAll(any(Sort.class))).thenReturn(List.of(rocky));
+
+        MascotaResponse r = servicio.listar(RECEPCIONISTA).get(0);
+
+        assertThat(r.duenoNombre()).isEqualTo("Ana Pérez");
+        assertThat(r.duenoCorreo()).isEqualTo("ana@duocuc.cl");
+        assertThat(r.duenoTelefono()).isEqualTo("+56911112222");
+    }
+
+    @Test
+    void sinApellidosElNombreDelDuenoQuedaSoloConElNombre() {
+        when(mascotas.findAll(any(Sort.class))).thenReturn(List.of(rocky));
+
+        assertThat(servicio.listar(RECEPCIONISTA).get(0).duenoNombre()).isEqualTo("Ana");
+    }
+
+    @Test
     void actualizarCambiaLosDatosDeLaMascota() {
         when(mascotas.findById(7L)).thenReturn(Optional.of(rocky));
         when(mascotas.existsByDuenoIdAndNombreIgnoreCaseAndIdNot(5L, "Rocco", 7L)).thenReturn(false);
