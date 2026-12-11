@@ -13,11 +13,13 @@ Spring Boot (Java 21) · MySQL 8.4 en Docker · Flyway (migraciones) · Spring S
 - Login con error genérico ("Credenciales incorrectas") para no revelar si el correo existe.
 - Desactivar es un borrado lógico (`activo=false`) y se puede revertir con Reactivar; el filtro JWT consulta la base en cada solicitud, por lo que el token de un usuario desactivado deja de funcionar.
 - Eliminar borra la cuenta de forma permanente. En la página solo se ofrece para cuentas ya desactivadas (dos pasos para no borrar por error).
+- Eliminar es seguro: si el usuario tiene citas o historial clínico (consultas o vacunas de sus mascotas), no se elimina y responde 409 con el consejo de desactivarlo; si no tiene, sus mascotas se borran junto con la cuenta. Nadie puede eliminar su propia cuenta (409).
 - Un usuario solo puede ver o modificar su propia cuenta; el administrador puede gestionar todas las de su aplicación.
 - CORS: solo los orígenes indicados en `CORS_ORIGENES` pueden llamar a la API desde el navegador.
 - Catálogo: consultar categorías y servicios es público (`GET`); crear, modificar y eliminar es solo para el administrador de la **veterinaria** (`Permisos.ADMIN_VETERINARIA`). Un administrador de Kaiju recibe 403.
 - Las reglas de negocio se validan en el servidor y responden 409 con un mensaje claro, antes de que la base de datos rechace la operación. Si la base rechaza algo que no se previó, la API responde 409 con el mensaje genérico "El registro ya existe o viola una restricción" y la causa real queda en el log.
 - Las citas guardan una mascota real (`mascota_id`), no un texto: el dueño sale del token y solo puede agendar con sus mascotas.
+- El personal (recepcionista y administrador) puede registrar la mascota de un cliente con `POST /mascotas/dueno/{duenoId}`; el destino debe ser un usuario con rol `DUENO`. Las mascotas se devuelven con el nombre, el correo y el teléfono de su dueño.
 - El esquema de la base lo crea y versiona Flyway (`src/main/resources/db/migration`); Hibernate solo lo valida (`ddl-auto=validate`). Ver "Base de datos y migraciones".
 - El historial clínico (consultas y vacunas) lo registra solo el personal; el dueño solo lo lee, y únicamente el de sus mascotas (otro dueño recibe 403).
 - Para saber si una fecha y hora ya pasaron se usa la hora de Chile (`ZonaHoraria`), no la del servidor.
@@ -217,6 +219,9 @@ sequenceDiagram
 | Citas: disponibilidad por fecha, reagendar y comprobante | Listo | Sí | Sí | Sí |
 | Mascotas: registrar, listar, ver, modificar y eliminar (con Swagger) | Listo | Sí | Sí | Sí |
 | Mascotas conectadas al frontend React | Listo | Sí | Sí | Sí |
+| Mascotas: el personal registra la mascota de un dueño (`POST /mascotas/dueno/{duenoId}`) | Listo | Sí | Sí | Sí |
+| Mascotas: la respuesta incluye nombre, correo y teléfono del dueño | Listo | Sí | Sí | Sí |
+| Eliminar usuario seguro: conserva las cuentas con citas o historial y borra las mascotas de las que no lo tienen | Listo | Sí | Sí | Sí |
 | Historial clínico: consultas y vacunas por mascota (con Swagger) | Listo | Sí | Sí | Sí |
 | Aviso de vacunas por vencer (`GET /mascotas/vacunas-por-vencer?dias=30`) | Listo | Sí | Sí | Sí |
 | Historial clínico y aviso de vacunas conectados al frontend React | Listo | Sí | Sí | Pendiente |
@@ -243,7 +248,7 @@ sequenceDiagram
 | PATCH | `/api/v1/usuarios/{id}/rol` | Solo ADMINISTRADOR |
 | DELETE | `/api/v1/usuarios/{id}` | Solo ADMINISTRADOR (desactiva) |
 | PATCH | `/api/v1/usuarios/{id}/activar` | Solo ADMINISTRADOR (reactiva) |
-| DELETE | `/api/v1/usuarios/{id}/eliminar` | Solo ADMINISTRADOR (elimina) |
+| DELETE | `/api/v1/usuarios/{id}/eliminar` | Solo ADMINISTRADOR (elimina; 409 si tiene citas o historial clínico o si es su propia cuenta) |
 | GET | `/api/v1/categorias` | Público |
 | GET | `/api/v1/categorias/{id}` | Público |
 | GET | `/api/v1/categorias/slug/{slug}` | Público |
@@ -258,6 +263,7 @@ sequenceDiagram
 | GET | `/api/v1/mascotas` | Dueño (solo las suyas), Recepcionista y Administrador (todas) |
 | GET | `/api/v1/mascotas/{id}` | Dueño de la mascota, Recepcionista o Administrador |
 | POST | `/api/v1/mascotas` | Solo dueño |
+| POST | `/api/v1/mascotas/dueno/{duenoId}` | Solo Recepcionista o Administrador de VETERINARIA |
 | PUT | `/api/v1/mascotas/{id}` | Solo su dueño |
 | DELETE | `/api/v1/mascotas/{id}` | Solo su dueño |
 | GET | `/api/v1/mascotas/{id}/consultas` | Dueño de la mascota, Recepcionista o Administrador |
@@ -277,7 +283,7 @@ sequenceDiagram
 
 Las rutas de citas están en la sección **Citas**.
 
-Documentación interactiva (Swagger UI): `http://54.236.143.16:8080/swagger-ui.html`. Usar **Authorize** y pegar solo el token (`accessToken` de la respuesta del login). Las rutas con candado son las que piden token; cada una documenta sus respuestas (200/201/204, 400, 401, 403, 404 y 409).
+Documentación interactiva (Swagger UI): `http://34.193.175.11:8080/swagger-ui/index.html`. Usar **Authorize** y pegar solo el token (`accessToken` de la respuesta del login). Las rutas con candado son las que piden token; cada una documenta sus respuestas (200/201/204, 400, 401, 403, 404 y 409).
 
 ## Catálogo: categorías y servicios
 Código en los paquetes `categoria` y `servicio`. Cada servicio pertenece a una categoría (`categoria_id`).
@@ -327,13 +333,15 @@ Código en el paquete `mascota`. Cada mascota pertenece a un dueño (`usuario_id
 
 | Dato | Regla |
 |---|---|
-| Dueño | Sale del token; el cliente no lo envía |
+| Dueño | Sale del token; el cliente no lo envía (cuando registra el personal, se indica en la ruta) |
 | Quién ve | El dueño solo las suyas; el personal, todas |
-| Quién registra, modifica y elimina | Solo el dueño, y solo sus propias mascotas (otro dueño recibe 403) |
-| Nombre | Único entre las mascotas del mismo dueño: **409** "Ya registraste una mascota con ese nombre" |
+| Quién registra | El dueño (`POST /mascotas`) o el personal a nombre de un cliente (`POST /mascotas/dueno/{duenoId}`: **404** si el usuario no existe o no es dueño, **403** si el rol no es personal) |
+| Quién modifica y elimina | Solo el dueño, y solo sus propias mascotas (otro dueño recibe 403) |
+| Nombre | Único entre las mascotas del mismo dueño: **409** "Ya registraste una mascota con ese nombre" (si la registra el personal: "Este dueño ya tiene una mascota con ese nombre") |
 | Sexo | `Macho` o `Hembra` (opcional) |
 | Fecha de nacimiento | Opcional, anterior a hoy |
 | Fecha de registro | La guarda el servidor (`creada_en`); la usa el reporte de pacientes nuevos |
+| Respuesta | `id`, `duenoId`, `nombre`, `especie`, `raza`, `sexo`, `fechaNacimiento`, `esterilizada`, `comentario`, y los datos del dueño `duenoNombre` (nombre y apellidos), `duenoCorreo` y `duenoTelefono` |
 
 ## Historial clínico: consultas y vacunas
 
@@ -430,28 +438,29 @@ Reglas:
 - Las tablas `mensajes_contacto` y `evaluaciones` las crea la migración `V2__contacto_y_evaluaciones.sql`.
 
 ## Pruebas unitarias automáticas
-Están en `src/test/java` y usan JUnit 5 y Mockito (los repositorios se simulan, así que no necesitan MySQL encendido). Hay 82 pruebas unitarias, y el nombre de cada método describe la regla que comprueba.
+Están en `src/test/java` y usan JUnit 5 y Mockito (los repositorios se simulan, así que no necesitan MySQL encendido). Hay 95 pruebas unitarias, y el nombre de cada método describe la regla que comprueba.
 
 | Clase | Pruebas | Qué comprueba |
 |---|---|---|
 | `CitaServiceTest` | 28 | Agendar con la mascota del dueño (404, 403 y 400 por bloque o fecha inválida), la misma mascota no repite horario, estados válidos y cita cancelada o completada, confirmar en horario ocupado (409), reagendar, comprobante con y sin descuento, disponibilidad por fecha, permisos del dueño y filtro por usuario |
 | `ConsultaServiceTest` | 8 | Registrar una consulta limpiando los campos, fecha futura y próximo control anterior (400), mascota inexistente (404), el dueño ve el historial de su mascota y no el de otro (403), eliminar solo una consulta de esa mascota |
 | `VacunaServiceTest` | 8 | Registrar una vacuna, vencimiento no posterior y aplicación futura (400), otro dueño no ve las vacunas (403), eliminar solo una vacuna de esa mascota, aviso de vencimientos para el personal (todas) y para el dueño (solo las suyas), `dias` fuera de rango (400) |
-| `MascotaServiceTest` | 10 | Registrar con el dueño del token, nombre repetido al crear y al modificar (409), mascota inexistente (404), el dueño no ve ni elimina la mascota de otro (403), listado del dueño y del personal, modificar y eliminar |
+| `MascotaServiceTest` | 16 | Registrar con el dueño del token, nombre repetido al crear y al modificar (409), mascota inexistente (404), el dueño no ve ni elimina la mascota de otro (403), listado del dueño y del personal con los datos de contacto del dueño, modificar y eliminar; el personal registra la mascota de un dueño, dueño inexistente o usuario que no es dueño (404) y nombre repetido para ese dueño (409) |
 | `ReporteServiceTest` | 4 | Atenciones: estados sin citas en cero, período sin citas, un solo día y `desde` posterior a `hasta` (400, sin consultar la base) |
 | `ReportePacientesServiceTest` | 4 | Pacientes nuevos: total y desglose por especie, período sin mascotas, el día `hasta` completo y `desde` posterior a `hasta` (400) |
 | `ReporteCriticosServiceTest` | 8 | Ítems críticos: sin citas todos los horarios libres, una cita confirmada ocupa su horario, hoy no cuenta los horarios que ya pasaron, justo en el umbral queda reducida y con un horario ocupado menos no, servicios en el orden del repositorio, ventana configurable y sin horarios por delante no hay aviso |
 | `ContactoServiceTest` | 2 | Registrar un mensaje quitando los espacios sobrantes y listar los mensajes |
 | `EvaluacionServiceTest` | 3 | Registrar una evaluación, comentario y correo vacíos quedan nulos, listar las evaluaciones |
-| `UsuarioServiceTest` | 6 | Editar el perfil propio sin cambiar el rol, dueño y recepcionista no editan a otros, el administrador sí, nadie cambia su propio rol, no se asigna un rol de otra aplicación |
+| `UsuarioServiceTest` | 9 | Editar el perfil propio sin cambiar el rol, dueño y recepcionista no editan a otros, el administrador sí, nadie cambia su propio rol, no se asigna un rol de otra aplicación; eliminar un usuario sin historial borra también sus mascotas, con historial responde 409 y nadie elimina su propia cuenta |
+| `HistorialDeUsuarioTest` | 4 | Un usuario sin citas ni fichas no tiene historial; una cita, una vacuna de su mascota o una consulta registrada por el personal cuentan como historial |
 | `ServicioServiceTest` | 1 | No se elimina un servicio que tiene citas (409) |
 
-Además, `VeterinariaBackendApplicationTests` comprueba que el contexto de Spring arranca (necesita MySQL encendido y el `.env`; por eso el comando de abajo solo ejecuta las clases `*ServiceTest`).
+Además, `VeterinariaBackendApplicationTests` comprueba que el contexto de Spring arranca (necesita MySQL encendido y el `.env`; por eso el comando de abajo solo ejecuta las clases `*ServiceTest` y `HistorialDeUsuarioTest`, que suman las 95 pruebas).
 
 Para ejecutarlas:
 
 ```bash
-./mvnw test -Dtest='*ServiceTest'
+./mvnw test -Dtest='*ServiceTest,HistorialDeUsuarioTest'
 ```
 
 ## Base de datos y migraciones (Flyway)
@@ -490,7 +499,7 @@ El archivo `.env` no se sube a GitHub. Se crea a partir de `.env.example`.
 | `JWT_SECRET` | Clave para firmar los tokens. Generarla con `openssl rand -base64 48` |
 | `JWT_EXPIRATION_MINUTES` | Duración del token (por defecto 60) |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Administrador que se crea al arrancar en cada aplicación |
-| `CORS_ORIGENES` | Dirección de la página de React, por ejemplo `http://54.236.143.16:5173`. Varias se separan con coma |
+| `CORS_ORIGENES` | Dirección de la página de React, por ejemplo `http://localhost:5173`. Varias se separan con coma |
 | `AGENDA_BLOQUES` | Opcional. Horas en que se puede agendar, separadas por coma. Por defecto de 09:00 a 12:00 y de 14:00 a 17:30, cada media hora |
 | `CRITICOS_VENTANA_DIAS` | Opcional. Cuántos días, contando hoy, revisa el reporte de ítems críticos. Por defecto 7 |
 | `CRITICOS_UMBRAL_LIBRES_PCT` | Opcional. Porcentaje de horarios libres o menos que marca la disponibilidad como reducida. Por defecto 30 |
@@ -515,8 +524,10 @@ Notas:
 
 El backend corre en una instancia EC2 como servicio de systemd, así que se levanta solo cuando la instancia se enciende o se reinicia. Docker arranca con el sistema y el contenedor `vet-mysql` tiene `restart: unless-stopped`.
 
-- Dirección: `http://54.236.143.16:8080` (IP elástica: no cambia al reiniciar la instancia).
-- Documentación: `http://54.236.143.16:8080/swagger-ui.html`.
+- Dirección: `http://34.193.175.11:8080` (IP elástica: no cambia al reiniciar la instancia).
+- Documentación: `http://34.193.175.11:8080/swagger-ui/index.html`.
+- Esta instancia solo ejecuta el backend y MySQL; el frontend corre en otra instancia EC2.
+- Para la demostración de los ítems críticos, el servicio define `CRITICOS_UMBRAL_LIBRES_PCT=90` y `CRITICOS_VENTANA_DIAS=4` (archivo adicional de systemd `criticos.conf`); sin ellos se usan los valores por defecto (30 % y 7 días).
 - El puerto `8080` está abierto en el grupo de seguridad de la instancia.
 
 Cómo se dejó configurado:
@@ -555,7 +566,7 @@ Comandos útiles:
 |---|---|
 | Ver si está activo | `systemctl is-active veterinaria-backend` |
 | Ver el log | `sudo journalctl -u veterinaria-backend -n 50 --no-pager` |
-| Actualizar el código | `git pull`, luego `./mvnw -q -DskipTests package` y `sudo systemctl restart veterinaria-backend` |
+| Actualizar el código | `git pull`, luego `sudo systemctl stop veterinaria-backend && ./mvnw -q -DskipTests clean package && sudo systemctl start veterinaria-backend` (no se empaqueta con el servicio encendido, porque el `.jar` cambia mientras corre) |
 
 Notas:
 - `EnvironmentFile` lee el `.env` con el formato `CLAVE=valor`, sin comillas ni `export`.
@@ -694,6 +705,16 @@ En la EC2 con `curl` y desde la página de React.
 | 73 | Página de React: enviar el formulario de Contacto y el de evaluación | Una fila nueva en `mensajes_contacto` y otra en `evaluaciones`, con hora de Chile | Filas con id 2 en ambas tablas |
 | 74 | Página de React: Mensajes como administrador | Lista los mensajes y las evaluaciones con el promedio | Muestra ambos listados y "Promedio 4.5 de 5" |
 
+## Pruebas de mascotas por el personal y perfil (11-dic-2026)
+Desde Swagger y con `curl`, como administrador.
+
+| # | Prueba | Esperado | Obtenido |
+|---|--------|----------|----------|
+| 75 | `POST /api/v1/mascotas/dueno/{duenoId}` sin token o con un token inválido | 401 "Token ausente, inválido o vencido" | 401 |
+| 76 | Lo mismo con token de administrador y datos válidos | 201 con la mascota y los datos del dueño | 201 |
+| 77 | Repetir la misma mascota para el mismo dueño | 409 "Este dueño ya tiene una mascota con ese nombre" | 409 |
+| 78 | `PUT /api/v1/usuarios/{id}` cambiando el nombre del administrador | 200 con el nombre nuevo | 200 |
+
 ## Uso desde la app PocketTrack Kaiju
 
 La app Android **PocketTrackKaiju** (https://github.com/diegobs7/PocketTrackKaiju) usa este backend para sus usuarios. Todas sus cuentas pertenecen a la aplicación `KAIJU`, así que no se mezclan con las de la página de la veterinaria.
@@ -722,11 +743,10 @@ La edición usa `GET` antes del `PUT` porque el `PUT` reemplaza el perfil comple
 1. Seguir los pasos de **Cómo ejecutar** de este README. En el `.env`, `ADMIN_EMAIL` y `ADMIN_PASSWORD` definen el administrador de KAIJU (y el de VETERINARIA) que se crea al arrancar. Con ese usuario se entra por primera vez en la app.
 2. Abrir el puerto `8080` en el grupo de seguridad de la instancia (regla de entrada TCP).
 3. La app se conecta por HTTP (sin TLS), igual que Swagger.
-4. En la pantalla de inicio de sesión de la app, tocar el **engranaje** y escribir la dirección del backend, por ejemplo `http://100.60.237.85:8080/`. Se guarda en el teléfono y se puede cambiar sin recompilar. El botón **Restablecer** vuelve a la dirección por defecto.
+4. En la pantalla de inicio de sesión de la app, tocar el **engranaje** y escribir la dirección del backend, por ejemplo `http://34.193.175.11:8080/`. Se guarda en el teléfono y se puede cambiar sin recompilar. El botón **Restablecer** vuelve a la dirección por defecto.
    - Emulador de Android Studio con el backend en el mismo computador: `http://10.0.2.2:8080/`.
    - Celular real con el backend en el computador: la IP local del computador, por ejemplo `http://192.168.1.20:8080/`, con ambos en la misma red.
 
-**Importante:** el backend debe estar encendido mientras se prueba la app. La instancia de AWS usa una IP elástica (`100.60.237.85`), por lo que la dirección no cambia al reiniciarla.
+**Importante:** el backend debe estar encendido mientras se prueba la app. La instancia de AWS usa una IP elástica (`34.193.175.11`), por lo que la dirección no cambia al reiniciarla.
 
 Link Drive: https://drive.google.com/drive/folders/1V6GZy7kpqRMFlPZa9oV5EDltnO8Kaddy?usp=sharing
-
