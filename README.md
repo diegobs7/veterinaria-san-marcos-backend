@@ -224,12 +224,12 @@ sequenceDiagram
 | Eliminar usuario seguro: conserva las cuentas con citas o historial y borra las mascotas de las que no lo tienen | Listo | Sí | Sí | Sí |
 | Historial clínico: consultas y vacunas por mascota (con Swagger) | Listo | Sí | Sí | Sí |
 | Aviso de vacunas por vencer (`GET /mascotas/vacunas-por-vencer?dias=30`) | Listo | Sí | Sí | Sí |
-| Historial clínico y aviso de vacunas conectados al frontend React | Listo | Sí | Sí | Pendiente |
+| Historial clínico y aviso de vacunas conectados al frontend React | Listo | Sí | Sí | Sí |
 | Esquema versionado con Flyway (V1) y `ddl-auto=validate` | Listo | Sí | Sí | Sí |
 | Reportes del administrador: atenciones y pacientes nuevos por período | Listo | Sí | Sí | Sí |
 | Ítems críticos de la agenda (`/reportes/criticos`) | Listo | Sí | Sí | Sí |
 | Mensajes de contacto y evaluaciones en la base (tablas de la migración V2) | Listo | Sí | Sí | Sí |
-| Pantalla de Mensajes del administrador en el frontend React | Listo | Sí | Sí | Pendiente |
+| Pantalla de Mensajes del administrador en el frontend React | Listo | Sí | Sí | Sí |
 | Reportes conectados al frontend React | Listo | Sí | Sí | Sí |
 | Backend como servicio de la EC2, con IP elástica | Listo | Sí | Sí | Sí |
 | Pruebas unitarias automáticas (JUnit y Mockito) | Listo | Sí | Sí | Sí |
