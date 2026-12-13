@@ -714,6 +714,10 @@ Desde Swagger y con `curl`, como administrador.
 | 76 | Lo mismo con token de administrador y datos válidos | 201 con la mascota y los datos del dueño | 201 |
 | 77 | Repetir la misma mascota para el mismo dueño | 409 "Este dueño ya tiene una mascota con ese nombre" | 409 |
 | 78 | `PUT /api/v1/usuarios/{id}` cambiando el nombre del administrador | 200 con el nombre nuevo | 200 |
+| 79 | `POST /api/v1/mascotas/10/consultas` y `POST /api/v1/mascotas/10/vacunas` como administrador | 201 en ambas, registradas por el personal | 201 (consulta 2 y vacuna 2, "registradaPor": "Administrador") |
+| 80 | `GET /api/v1/mascotas/vacunas-por-vencer?dias=30` | 200 con la vacuna nueva y `diasRestantes` 15 | 200 (Firulais con 15 días y Rocky con 8) |
+| 81 | `GET /api/v1/mascotas/10/consultas` con el token de otro dueño (Cliente Demo) y luego `/mascotas/3/consultas` con el mismo token | 403 con la mascota ajena y 200 con la propia | 403 "No tienes permiso para ver esta mascota" y 200 |
+| 82 | `PATCH /api/v1/citas/12/reagendar` a un horario que ya tiene una cita confirmada (14-12-2026 15:00) | 409 "El horario ya está ocupado por otra cita confirmada" | 409 |
 
 ## Uso desde la app PocketTrack Kaiju
 
