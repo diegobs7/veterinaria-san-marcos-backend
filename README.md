@@ -225,7 +225,7 @@ sequenceDiagram
 | Historial clínico: consultas y vacunas por mascota (con Swagger) | Listo | Sí | Sí | Sí |
 | Aviso de vacunas por vencer (`GET /mascotas/vacunas-por-vencer?dias=30`) | Listo | Sí | Sí | Sí |
 | Historial clínico y aviso de vacunas conectados al frontend React | Listo | Sí | Sí | Sí |
-| Esquema versionado con Flyway (V1) y `ddl-auto=validate` | Listo | Sí | Sí | Sí |
+| Esquema versionado con Flyway (V1 y V2) y `ddl-auto=validate` | Listo | Sí | Sí | Sí |
 | Reportes del administrador: atenciones y pacientes nuevos por período | Listo | Sí | Sí | Sí |
 | Ítems críticos de la agenda (`/reportes/criticos`) | Listo | Sí | Sí | Sí |
 | Mensajes de contacto y evaluaciones en la base (tablas de la migración V2) | Listo | Sí | Sí | Sí |
@@ -233,6 +233,7 @@ sequenceDiagram
 | Reportes conectados al frontend React | Listo | Sí | Sí | Sí |
 | Backend como servicio de la EC2, con IP elástica | Listo | Sí | Sí | Sí |
 | Pruebas unitarias automáticas (JUnit y Mockito) | Listo | Sí | Sí | Sí |
+| Cobertura de las pruebas medida con JaCoCo (54,5 % de instrucciones) | Listo | Sí | Sí | Sí |
 
 ## Rutas
 
@@ -462,6 +463,23 @@ Para ejecutarlas:
 ```bash
 ./mvnw test -Dtest='*ServiceTest,HistorialDeUsuarioTest'
 ```
+
+### Cobertura de las pruebas (JaCoCo)
+
+El `pom.xml` incluye `jacoco-maven-plugin`, que mide qué código ejecutan las pruebas. El reporte se genera solo al correr el mismo comando de arriba.
+
+El reporte queda en `target/site/jacoco/` (`index.html` para verlo en el navegador y `jacoco.csv` con los números). La carpeta `target/` no se sube al repositorio.
+
+Resultado con las 95 pruebas unitarias (13-dic-2026):
+
+| Medida | Cubierto | Total | Cobertura |
+|---|---|---|---|
+| Instrucciones | 3.317 | 6.086 | 54,5 % |
+| Ramas | 143 | 271 | 52,8 % |
+| Líneas | 657 | 1.201 | 54,7 % |
+| Métodos | 226 | 454 | 49,8 % |
+
+La lógica de negocio está bien cubierta: los servicios de reportes, contacto, evaluaciones, consultas, mascotas, citas y vacunas están entre 83 % y 100 %. El total baja porque los controladores, la seguridad (JWT), la configuración inicial, `AuthService` y `CategoriaService` no tienen pruebas unitarias (0 %). Esas capas se verifican con las pruebas manuales de la API que se documentan más abajo. `ServicioService` (14 %) y `UsuarioService` (49 %) tienen cobertura parcial.
 
 ## Base de datos y migraciones (Flyway)
 
